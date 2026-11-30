@@ -6,7 +6,7 @@ from pathlib import Path
 import sys
 import uuid
 
-ACTIONS = {"wifi", "wifi-name", "bluetooth", "display", "rotation", "rotation-lock", "rotation-auto", "volume", "airplane", "battery", "settings"}
+ACTIONS = {"wifi", "wifi-name", "bluetooth", "display", "rotation", "rotation-lock", "rotation-auto", "auto-keyboard-on", "auto-keyboard-off", "volume", "airplane", "battery", "settings"}
 
 
 def main():

@@ -9,7 +9,9 @@ import androidx.appcompat.app.AlertDialog
 import androidx.preference.ListPreference
 import androidx.preference.Preference
 import androidx.preference.PreferenceFragmentCompat
+import androidx.preference.SwitchPreferenceCompat
 import com.phoshdroid.app.proot.ProotService
+import com.phoshdroid.app.settings.PhoshdroidPreferences
 import com.phoshdroid.app.storage.ShareRule
 import java.io.File
 
@@ -44,6 +46,9 @@ class SettingsFragment : PreferenceFragmentCompat() {
         super.onResume()
         findPreference<ListPreference>(ShareRule.KEY)?.let { pref ->
             pref.summary = storageSummary(pref.value)
+        }
+        findPreference<SwitchPreferenceCompat>(PhoshdroidPreferences.KEY_KEYBOARD_FOLLOWS_FOCUS)?.let { pref ->
+            pref.isChecked = PhoshdroidPreferences(requireContext()).keyboardFollowsFocus
         }
     }
 

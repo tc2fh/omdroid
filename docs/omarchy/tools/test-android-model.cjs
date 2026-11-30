@@ -40,6 +40,20 @@ assert.equal(unsafe.batteryPercent, undefined);
 assert.equal(unsafe.networkName, undefined);
 console.log('Android status model: malformed, stale, unknown, and markup input checks passed');
 
+const autoKeyboardOn = read({schema: 2, timestamp: 2000, observed: {autoKeyboard: 1000}, autoKeyboard: true});
+assert.equal(autoKeyboardOn.autoKeyboard, true);
+assert.equal(model.fresh(autoKeyboardOn, 'autoKeyboard', 1000), true);
+assert.equal(model.fresh(autoKeyboardOn, 'autoKeyboard', 10999), true);
+assert.equal(model.fresh(autoKeyboardOn, 'autoKeyboard', 11000), false);
+assert.equal(model.fresh(autoKeyboardOn, 'autoKeyboard', 999), false);
+const autoKeyboardOff = read({schema: 2, timestamp: 2000, observed: {autoKeyboard: 2000}, autoKeyboard: false});
+assert.equal(autoKeyboardOff.autoKeyboard, false);
+assert.equal(model.fresh(autoKeyboardOff, 'autoKeyboard', 2000), true);
+for (const bad of ['true', 1, 0, null, '<script>']) {
+  assert.equal(read({schema: 2, timestamp: 2000, observed: {autoKeyboard: 2000}, autoKeyboard: bad}).autoKeyboard, undefined);
+}
+console.log('Auto-keyboard flag: valid booleans, stale expiry, and non-boolean rejection passed');
+
 assert.equal(model.wifiKind(valid, 2000), 'disconnected');
 const connected = read({schema: 2, timestamp: 2000,
   observed: {wifiEnabled: 2000, wifiConnected: 2000}, wifiEnabled: true, wifiConnected: true});

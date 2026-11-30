@@ -28,17 +28,90 @@ import java.io.File
  * [onFocus] runs on the main thread: it ends in `InputMethodManager` calls and view focus,
  * which belong there. [stop] is safe to call twice and is what the session's end does.
  */
-class TextFocusWatcher(
+/**
+ * Main-looper abstraction so [TextFocusWatcher]'s debounce and stop-cancellation rules can be
+ * verified directly on the JVM without Android's `Looper` or `FileObserver`.
+ */
+internal interface FocusEventPoster {
+    fun post(runnable: Runnable)
+
+    fun postDelayed(
+        runnable: Runnable,
+        delayMs: Long,
+    )
+
+    fun removeCallbacks(runnable: Runnable)
+
+    fun removeAll()
+}
+
+internal class MainHandlerPoster : FocusEventPoster {
+    private val handler = Handler(Looper.getMainLooper())
+
+    override fun post(runnable: Runnable) {
+        handler.post(runnable)
+    }
+
+    override fun postDelayed(
+        runnable: Runnable,
+        delayMs: Long,
+    ) {
+        handler.postDelayed(runnable, delayMs)
+    }
+
+    override fun removeCallbacks(runnable: Runnable) {
+        handler.removeCallbacks(runnable)
+    }
+
+    override fun removeAll() {
+        handler.removeCallbacksAndMessages(null)
+    }
+}
+
+class TextFocusWatcher internal constructor(
     private val dir: File,
     private val onFocus: (TextFocusState) -> Unit,
-    private val debounceMs: Long = DEBOUNCE_MS,
+    private val debounceMs: Long,
+    private val poster: FocusEventPoster,
+    private val startObserver: (onMatch: () -> Unit) -> (() -> Unit)?,
 ) {
-    private val handler = Handler(Looper.getMainLooper())
-    private var observer: FileObserver? = null
+    constructor(
+        dir: File,
+        onFocus: (TextFocusState) -> Unit,
+        debounceMs: Long = DEBOUNCE_MS,
+    ) : this(
+        dir = dir,
+        onFocus = onFocus,
+        debounceMs = debounceMs,
+        poster = MainHandlerPoster(),
+        startObserver = { onMatch ->
+            val watching =
+                object : FileObserver(dir, CREATE or MODIFY or MOVED_TO or DELETE or MOVED_FROM) {
+                    override fun onEvent(
+                        event: Int,
+                        path: String?,
+                    ) {
+                        if (path in FILES) onMatch()
+                    }
+                }
+            watching.startWatching()
+            watching::stopWatching
+        },
+    )
+
+    @Volatile
+    private var running = false
+    private var stopObserver: (() -> Unit)? = null
 
     private val read =
         Runnable {
+            if (!running) return@Runnable
             onFocus(readState(dir))
+        }
+
+    private val reschedule =
+        Runnable {
+            if (running) schedule()
         }
 
     fun start() {
@@ -46,29 +119,25 @@ class TextFocusWatcher(
         // The guest wipes nothing here (SessionPrep does, before the session); the directory
         // exists by now, but FileObserver refuses a path that does not.
         dir.mkdirs()
-        handler.post(read)
-        val watching =
-            object : FileObserver(dir, CREATE or MODIFY or MOVED_TO or DELETE or MOVED_FROM) {
-                override fun onEvent(
-                    event: Int,
-                    path: String?,
-                ) {
-                    if (path in FILES) handler.post { schedule() }
-                }
-            }
-        watching.startWatching()
-        observer = watching
+        running = true
+        poster.post(read)
+        stopObserver = startObserver { if (running) poster.post(reschedule) }
     }
 
     fun stop() {
-        observer?.stopWatching()
-        observer = null
-        handler.removeCallbacks(read)
+        running = false
+        stopObserver?.invoke()
+        stopObserver = null
+        poster.removeAll()
     }
 
+    /** Reads the three state files right now without waiting for the debounce timer. */
+    fun readNow(): TextFocusState = readState(dir)
+
     private fun schedule() {
-        handler.removeCallbacks(read)
-        handler.postDelayed(read, debounceMs)
+        if (!running) return
+        poster.removeCallbacks(read)
+        poster.postDelayed(read, debounceMs)
     }
 
     companion object {

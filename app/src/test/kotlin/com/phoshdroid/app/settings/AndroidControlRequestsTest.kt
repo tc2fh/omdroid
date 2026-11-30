@@ -38,6 +38,16 @@ class AndroidControlRequestsTest {
         assertEquals("rotation", AndroidControlRequests.parse("rotation"))
     }
 
+    @Test fun `auto-keyboard requests specify a direction and are consumed once`() {
+        val mailbox = AndroidControlRequests(directory)
+        for (action in listOf("auto-keyboard-on", "auto-keyboard-off")) {
+            File(directory, "keyboard.request").writeText("$action\n")
+            assertEquals(listOf(action), mailbox.take())
+            assertTrue(mailbox.take().isEmpty())
+        }
+        assertNull(AndroidControlRequests.parse("auto-keyboard-toggle"))
+    }
+
     @Test fun `stale requests are not replayed`() {
         val file = File(directory, "old.request").also { it.writeText("wifi") }
         file.setLastModified(System.currentTimeMillis() - 60_000)

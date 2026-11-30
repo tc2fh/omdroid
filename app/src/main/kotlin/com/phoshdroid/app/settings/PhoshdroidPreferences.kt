@@ -6,7 +6,7 @@ import android.content.SharedPreferences
 class PhoshdroidPreferences(context: Context) {
 
     private val prefs: SharedPreferences =
-        context.getSharedPreferences("phoshdroid_prefs", Context.MODE_PRIVATE)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     var scaleFactor: Float
         get() = prefs.getFloat("scale_factor", 1.0f)
@@ -72,8 +72,8 @@ class PhoshdroidPreferences(context: Context) {
      * extra-keys bar's button is still there for those.
      */
     var keyboardFollowsFocus: Boolean
-        get() = prefs.getBoolean("keyboard_follows_focus", true)
-        set(value) = prefs.edit().putBoolean("keyboard_follows_focus", value).apply()
+        get() = prefs.getBoolean(KEY_KEYBOARD_FOLLOWS_FOCUS, true)
+        set(value) = prefs.edit().putBoolean(KEY_KEYBOARD_FOLLOWS_FOCUS, value).apply()
 
     /**
      * How Android storage reaches the guest (`~/Phone`, contract section 10): `on` (default),
@@ -113,5 +113,10 @@ class PhoshdroidPreferences(context: Context) {
             desktopEnvironment = desktopEnvironment,
             customStartupScript = customStartupScript,
         )
+    }
+
+    companion object {
+        const val PREFS_NAME = "phoshdroid_prefs"
+        const val KEY_KEYBOARD_FOLLOWS_FOCUS = "keyboard_follows_focus"
     }
 }

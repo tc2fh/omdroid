@@ -1322,29 +1322,63 @@ Item {
     onExited: function(exitCode) { if (exitCode !== 0) fingerprint.available = false }
   }
 
-  // The on-screen keyboard (squeekboard, sm.puri.OSK0 on the session bus):
-  // show it on demand, or fold it. Showing closes the sheet so the keys can
-  // be used.
+  // Under Android, toggles whether the native Android keyboard follows guest
+  // text focus (auto-keyboard-on / auto-keyboard-off). Elsewhere, controls the
+  // on-screen keyboard (squeekboard, sm.puri.OSK0 on the session bus): show it
+  // on demand, or fold it. Showing closes the sheet so the keys can be used.
   QtObject {
     id: keyboard
 
-    property bool available: false
-    property bool enabled: false
-    readonly property string icon: "󰌌"
-    readonly property string status: !available ? "No keyboard" : enabled ? "Shown" : "Hidden"
+    property bool linuxAvailable: false
+    readonly property bool available: android.hosted ? android.known("autoKeyboard") : linuxAvailable
+    property bool linuxEnabled: false
+    readonly property var enabled: android.hosted ? android.value("autoKeyboard") : linuxEnabled
+    readonly property string icon: android.hosted && !available ? "" : "󰌌"
+    property var pendingValue: null
+    readonly property bool busy: pendingValue !== null
+    readonly property string status: android.hosted
+      ? (busy ? qsTr("Changing…") : !available ? qsTr("Unavailable") : enabled ? qsTr("Auto on focus") : qsTr("Manual"))
+      : (!available ? "No keyboard" : enabled ? "Shown" : "Hidden")
 
     function refresh() {
+      if (android.hosted) return
       if (!keyboardRead.running) keyboardRead.running = true
     }
 
     function toggle() {
+      if (android.hosted) {
+        if (!available || busy) return
+        var target = !enabled
+        pendingValue = target
+        android.open(target ? "auto-keyboard-on" : "auto-keyboard-off")
+        keyboardPendingTimeout.restart()
+        return
+      }
       if (!available) return
       var show = !enabled
       Quickshell.execDetached(["busctl", "--user", "call", "sm.puri.OSK0", "/sm/puri/OSK0",
                                "sm.puri.OSK0", "SetVisible", "b", show ? "true" : "false"])
-      enabled = show
+      linuxEnabled = show
       if (show) root.dismiss()
     }
+  }
+
+  Connections {
+    target: android
+    function onSnapshotChanged() {
+      if (keyboard.busy && android.value("autoKeyboard") === keyboard.pendingValue) {
+        keyboard.pendingValue = null
+        keyboardPendingTimeout.stop()
+      }
+    }
+  }
+  Timer {
+    id: keyboardPendingTimeout
+    // The host republishes the confirmed preference on change, so confirmation arrives in well
+    // under a second. Two seconds without one means the request was not applied: drop the
+    // in-flight indication and let the tile fall back to the state the host actually holds.
+    interval: 2000
+    onTriggered: keyboard.pendingValue = null
   }
 
   Process {
@@ -1354,11 +1388,11 @@ Item {
       waitForEnd: true
       onStreamFinished: {
         var t = String(text || "").trim()
-        keyboard.available = t.indexOf("b ") === 0
-        keyboard.enabled = t === "b true"
+        keyboard.linuxAvailable = t.indexOf("b ") === 0
+        keyboard.linuxEnabled = t === "b true"
       }
     }
-    onExited: function(exitCode) { if (exitCode !== 0) keyboard.available = false }
+    onExited: function(exitCode) { if (exitCode !== 0) keyboard.linuxAvailable = false }
   }
 
   // The rear flash LED in torch mode (leds-lm3644, white:torch). "100%" is
