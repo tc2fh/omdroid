@@ -44,14 +44,20 @@ import com.phoshdroid.app.launch.UiModeFile
 import com.phoshdroid.app.launch.UiScale
 import com.phoshdroid.app.launch.UiScaleFile
 import com.phoshdroid.app.launch.XGeometry
+import com.phoshdroid.app.launch.XServerOutcome
+import com.phoshdroid.app.launch.XServerStartup
 import com.phoshdroid.app.proot.ProotCommandBuilder
 import com.phoshdroid.app.proot.ProotDistroManager
 import com.phoshdroid.app.proot.ProotService
 import com.phoshdroid.app.settings.PhoshdroidPreferences
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicReference
 
 class LauncherActivity : AppCompatActivity() {
     private lateinit var statusText: TextView
@@ -97,9 +103,7 @@ class LauncherActivity : AppCompatActivity() {
         errorText = findViewById(R.id.errorText)
         startAgainButton = findViewById(R.id.startAgainButton)
         // The button runs exactly what a later icon tap runs: the START path.
-        startAgainButton.setOnClickListener {
-            if (!bootstrapInProgress) startBootstrap()
-        }
+        resetStartAgainButton()
 
         if (checkForDisplayShift("onCreate")) return
 
@@ -203,6 +207,13 @@ class LauncherActivity : AppCompatActivity() {
         }
     }
 
+    private fun resetStartAgainButton() {
+        startAgainButton.text = getString(R.string.action_start_again)
+        startAgainButton.setOnClickListener {
+            if (!bootstrapInProgress) startBootstrap()
+        }
+    }
+
     /** The START path: one bootstrap at a time, from the splash or an error screen. */
     private fun startBootstrap() {
         if (bootstrapInProgress) return
@@ -217,8 +228,14 @@ class LauncherActivity : AppCompatActivity() {
                 // flag stays unset, so the next icon tap takes the START path
                 // again instead of forwarding to a display nothing draws on.
                 if (bootstrap()) bootstrapCompleted = true
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                showError("Startup failed: ${e.message}\n\n${e.stackTraceToString()}", copyable = true)
+                if (!isFinishing && !isDestroyed) {
+                    showError("Startup failed: ${e.message}\n\n${e.stackTraceToString()}", copyable = true)
+                    resetStartAgainButton()
+                    startAgainButton.visibility = View.VISIBLE
+                }
             } finally {
                 bootstrapInProgress = false
             }
@@ -467,16 +484,19 @@ class LauncherActivity : AppCompatActivity() {
         val filesDir = applicationContext.filesDir
         val extractor = AssetExtractor()
 
-        // A START that finds a live session (a Stop that has not reached the
-        // service yet, or a guest exit is still being noticed) stops it first:
-        // one X server, one guest, one session. Off the main thread, bounded —
-        // a guest that will not die must not hang the launch forever.
-        if (ProotService.isRunning()) {
+        // A START that finds a live or stopping session stops it first and waits
+        // for teardown to finish: one X server, one guest, one session. Off the
+        // main thread, bounded — a guest that will not die must not hang the launch forever.
+        if (ProotService.isActiveOrStopping()) {
             withContext(Dispatchers.IO) {
-                ProotService.stop(applicationContext)
-                val deadline = System.currentTimeMillis() + PREVIOUS_SESSION_STOP_TIMEOUT_MS
-                while (ProotService.isRunning() && System.currentTimeMillis() < deadline) {
-                    Thread.sleep(100)
+                if (ProotService.isRunning()) {
+                    runCatching { ProotService.stop(applicationContext) }
+                }
+                val deadline = SystemClock.elapsedRealtime() + PREVIOUS_SESSION_STOP_TIMEOUT_MS
+                while (ProotService.isActiveOrStopping() &&
+                    SystemClock.elapsedRealtime() < deadline
+                ) {
+                    delay(100)
                 }
             }
             logLaunch("stopped previous session")
@@ -580,6 +600,8 @@ class LauncherActivity : AppCompatActivity() {
                     logLaunch("guest-overlay files=${files.size} changed=${changed.size}")
                     changed.forEach { logLaunch("guest-overlay updated $it") }
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 android.util.Log.w("Phoshdroid", "launch: guest-overlay failed: ${e.message}", e)
             }
@@ -746,23 +768,66 @@ class LauncherActivity : AppCompatActivity() {
         val launchWidth = geometry.width
         val launchHeight = geometry.height
 
-        if (xServerStarted) {
-            logLaunch("restart-in-process")
-        } else {
-            startXServer(rootfsDir, prefixDir, tmpDir)
-        }
+        val alreadyStarted = xServerStarted
+        val xServerHandle =
+            if (alreadyStarted) {
+                logLaunch("restart-in-process")
+                null
+            } else {
+                startXServer(rootfsDir, prefixDir, tmpDir)
+            }
 
         // Wait for the socket on both paths: after a restart the live server's
         // socket must still be there, and this line is the evidence.
-        withContext(Dispatchers.IO) {
-            val socketFile = File(prefixDir, "tmp/.X11-unix/X0")
-            var attempts = 0
-            while (!socketFile.exists() && attempts < 20) {
-                Thread.sleep(500)
-                attempts++
+        val socketFile = File(prefixDir, "tmp/.X11-unix/X0")
+        val socketExists =
+            withContext(Dispatchers.IO) {
+                var attempts = 0
+                while (attempts < 20) {
+                    if (xServerHandle?.startupError?.get() != null) break
+                    if (socketFile.exists() && (alreadyStarted || xServerStarted)) break
+                    delay(500)
+                    attempts++
+                }
+                val exists = socketFile.exists()
+                android.util.Log.e("Phoshdroid", "X11 socket exists: $exists")
+                logLaunch("x11-socket exists=$exists")
+                exists
             }
-            android.util.Log.e("Phoshdroid", "X11 socket exists: ${socketFile.exists()}")
-            logLaunch("x11-socket exists=${socketFile.exists()}")
+
+        val xServerError =
+            xServerHandle?.startupError?.get()?.let { it.message ?: it::class.java.simpleName }
+        val xServerStillRunning = xServerHandle != null && xServerHandle.initDone.count > 0L
+        when (
+            val outcome =
+                XServerStartup.decide(
+                    alreadyStarted = alreadyStarted,
+                    threadStarted = xServerStarted,
+                    threadError = xServerError,
+                    socketExists = socketExists,
+                    threadStillRunning = xServerStillRunning,
+                )
+        ) {
+            XServerOutcome.Ready -> Unit
+            is XServerOutcome.RetryInProcess -> {
+                logLaunch("failed ${outcome.reason}")
+                if (!isFinishing && !isDestroyed) {
+                    showError(getString(R.string.error_x_server_failed), copyable = false)
+                    resetStartAgainButton()
+                    startAgainButton.visibility = View.VISIBLE
+                }
+                return false
+            }
+            is XServerOutcome.RestartProcess -> {
+                logLaunch("failed ${outcome.reason}")
+                if (!isFinishing && !isDestroyed) {
+                    showError(getString(R.string.error_x_server_restart_required), copyable = false)
+                    startAgainButton.text = getString(R.string.action_restart_app)
+                    startAgainButton.setOnClickListener { restartApp() }
+                    startAgainButton.visibility = View.VISIBLE
+                }
+                return false
+            }
         }
 
         // Start the guest while the user still sees this loading screen
@@ -808,7 +873,9 @@ class LauncherActivity : AppCompatActivity() {
             // display nothing drew on.
             val reason = decision.reason.name.lowercase()
             logLaunch("failed $reason")
-            ProotService.stop(this)
+            if (ProotService.isRunning()) {
+                runCatching { ProotService.stop(this) }
+            }
             // A guest that died during this launch is told by its exit code, like the ended screen.
             when (
                 val screen =
@@ -843,6 +910,11 @@ class LauncherActivity : AppCompatActivity() {
         return true
     }
 
+    private class XServerHandle(
+        val startupError: AtomicReference<Throwable?> = AtomicReference(null),
+        val initDone: CountDownLatch = CountDownLatch(1),
+    )
+
     /**
      * Starts the in-process X server (Xlorie). Runs at most once per process:
      * the server lives here, and a second instance on :0 would fight the first
@@ -853,7 +925,8 @@ class LauncherActivity : AppCompatActivity() {
         rootfsDir: File,
         prefixDir: String,
         tmpDir: File,
-    ) {
+    ): XServerHandle {
+        val handle = XServerHandle()
         try {
             Os.setenv("TMPDIR", tmpDir.absolutePath, true)
             Os.setenv("TERMUX_X11_OVERRIDE_PACKAGE", packageName, true)
@@ -912,16 +985,22 @@ class LauncherActivity : AppCompatActivity() {
                             .getDeclaredConstructor(Array<String>::class.java)
                     ctor.isAccessible = true
                     ctor.newInstance(arrayOf(":0"))
+                    xServerStarted = true
+                    handle.initDone.countDown()
                     android.util.Log.e("Phoshdroid", "X11 server running with Looper")
                     android.os.Looper.loop() // Keep alive for work queue processing
                 } catch (e: Throwable) {
                     android.util.Log.e("Phoshdroid", "X11 server error: ${e.message}", e)
+                    handle.startupError.set(e)
+                    handle.initDone.countDown()
                 }
             }, "X11Server").start()
-            xServerStarted = true
         } catch (e: Throwable) {
             android.util.Log.e("Phoshdroid", "X11 setup failed", e)
+            handle.startupError.set(e)
+            handle.initDone.countDown()
         }
+        return handle
     }
 
     /**
@@ -951,7 +1030,7 @@ class LauncherActivity : AppCompatActivity() {
                         elapsedMs = now - startedAt,
                         sessionAlive = ProotService.isRunning(),
                     )
-                if (decision is ReadyDecision.Waiting) Thread.sleep(200)
+                if (decision is ReadyDecision.Waiting) delay(200)
             }
             decision as ReadyDecision.Done
         }
@@ -1000,6 +1079,7 @@ class LauncherActivity : AppCompatActivity() {
     private fun showSessionProblem(headline: String) {
         val tail = sessionLogTail(SESSION_LOG_TAIL_LINES)
         showError(if (tail.isEmpty()) headline else "$headline\n\n$tail", copyable = true)
+        resetStartAgainButton()
         startAgainButton.visibility = View.VISIBLE
     }
 
@@ -1028,10 +1108,12 @@ class LauncherActivity : AppCompatActivity() {
         }
 
     private fun showProgress(message: String) {
+        statusText.visibility = View.VISIBLE
         statusText.text = message
         progressBar.visibility = View.VISIBLE
         progressBar.progress = 0
         errorText.visibility = View.GONE
+        resetStartAgainButton()
     }
 
     private fun showError(
@@ -1049,6 +1131,8 @@ class LauncherActivity : AppCompatActivity() {
                 clipboard.setPrimaryClip(ClipData.newPlainText("Omdroid Error", message))
                 Toast.makeText(this, "Copied to clipboard", Toast.LENGTH_SHORT).show()
             }
+        } else {
+            errorText.setOnClickListener(null)
         }
     }
 
@@ -1099,7 +1183,7 @@ class LauncherActivity : AppCompatActivity() {
         private var xServerStarted = false
 
         /** How long a START waits for the previous session to die before carrying on. */
-        private const val PREVIOUS_SESSION_STOP_TIMEOUT_MS = 5_000L
+        private const val PREVIOUS_SESSION_STOP_TIMEOUT_MS = 7_000L
 
         /**
          * Read-only view of bootstrapInProgress for DisplayShiftMonitor.

@@ -119,4 +119,55 @@ class AndroidSnapshotTest {
         assertTrue(updated.contains("\"observed\":{\"autoKeyboard\":3000}"))
         assertTrue(updated.contains("\"autoKeyboard\":false"))
     }
+
+    @Test fun `a guest-planted non-empty directory at the temporary name is pruned and replaced`() {
+        val tempDir = File(directory, "state.json.new")
+        val nested = File(tempDir, "a/b")
+        assertTrue(nested.mkdirs())
+        File(nested, "junk.txt").writeText("guest")
+
+        assertTrue(writeSnapshot(directory, "state.json", """{"schema":2,"ok":true}"""))
+        assertFalse(tempDir.exists())
+        assertEquals("""{"schema":2,"ok":true}""", File(directory, "state.json").readText())
+    }
+
+    @Test fun `a deeply nested directory past the prune depth fails cleanly and preserves the previous snapshot`() {
+        val existing = File(directory, "state.json").also { it.writeText("""{"schema":2,"prev":1}""") }
+        val deep = File(directory, "state.json.new/d1/d2/d3/d4/d5")
+        assertTrue(deep.mkdirs())
+        File(deep, "leaf.txt").writeText("too-deep")
+
+        assertFalse(writeSnapshot(directory, "state.json", """{"schema":2,"prev":2}"""))
+        assertEquals("""{"schema":2,"prev":1}""", existing.readText())
+    }
+
+    @Test fun `writing into a non-existent directory returns false without throwing`() {
+        val missing = File(directory, "does-not-exist")
+        assertFalse(writeSnapshot(missing, "state.json", """{"schema":2}"""))
+    }
+
+    @Test fun `rename failure onto a non-empty target directory returns false and removes the temp file`() {
+        val targetDir = File(directory, "state.json").also { assertTrue(it.mkdirs()) }
+        File(targetDir, "blocker").writeText("keep")
+
+        assertFalse(writeSnapshot(directory, "state.json", """{"schema":2}"""))
+        assertFalse(File(directory, "state.json.new").exists())
+        assertTrue(targetDir.isDirectory)
+    }
+
+    @Test fun `overwriting an existing snapshot replaces its contents atomically`() {
+        assertTrue(writeSnapshot(directory, "state.json", """{"schema":2,"v":1}"""))
+        assertTrue(writeSnapshot(directory, "state.json", """{"schema":2,"v":2}"""))
+        assertEquals("""{"schema":2,"v":2}""", File(directory, "state.json").readText())
+        assertFalse(File(directory, "state.json.new").exists())
+    }
+
+    @Test fun `a temp directory exceeding the entry budget fails cleanly and preserves the previous snapshot`() {
+        val existing = File(directory, "state.json").also { it.writeText("""{"schema":2,"v":1}""") }
+        val tempDir = File(directory, "state.json.new").also { assertTrue(it.mkdirs()) }
+        repeat(70) { idx -> File(tempDir, "entry-$idx").writeText("x") }
+
+        assertFalse(writeSnapshot(directory, "state.json", """{"schema":2,"v":2}"""))
+        assertEquals("""{"schema":2,"v":1}""", existing.readText())
+    }
 }

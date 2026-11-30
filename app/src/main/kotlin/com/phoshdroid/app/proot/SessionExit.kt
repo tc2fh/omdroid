@@ -1,5 +1,15 @@
 package com.phoshdroid.app.proot
 
+import com.phoshdroid.app.launch.SessionAction
+
+/** What the monitor thread should do after a guest process exits. */
+enum class ExitDisposition {
+    IGNORE_STOPPING,
+    FINISH_REQUESTED,
+    RETRY,
+    FINISH_SESSION,
+}
+
 /**
  * What to do with the exit of a guest that ended on its own.
  *
@@ -19,4 +29,19 @@ object SessionExit {
         exitCode: Int,
         ranForMs: Long,
     ): Boolean = exitCode != 0 && ranForMs < RETRY_WINDOW_MS
+
+    fun decide(
+        exitCode: Int,
+        ranForMs: Long,
+        stopping: Boolean,
+        userRequest: SessionAction?,
+        alreadyRetried: Boolean,
+        canRetry: Boolean = true,
+    ): ExitDisposition =
+        when {
+            stopping -> ExitDisposition.IGNORE_STOPPING
+            userRequest != null -> ExitDisposition.FINISH_REQUESTED
+            !alreadyRetried && canRetry && shouldRetry(exitCode, ranForMs) -> ExitDisposition.RETRY
+            else -> ExitDisposition.FINISH_SESSION
+        }
 }
