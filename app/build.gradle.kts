@@ -6,6 +6,7 @@ plugins {
 android {
     namespace = "com.phoshdroid.app"
     compileSdk = 35
+    ndkVersion = "27.2.12479018"
 
     defaultConfig {
         applicationId = "com.phoshdroid.app"
@@ -13,6 +14,10 @@ android {
         targetSdk = 35
         versionCode = 25
         versionName = "0.0.25-alpha"
+
+        ndk {
+            abiFilters += "arm64-v8a"
+        }
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -112,16 +117,6 @@ tasks.matching {
     dependsOn(syncGuestOverlay)
 }
 
-// guava:24.1-jre (pulled in by termux-shared) and androidx.* both bring ListenableFuture.
-// Replace the standalone artifact with the empty conflict-avoidance stub so guava wins.
-configurations.all {
-    resolutionStrategy.eachDependency {
-        if (requested.group == "com.google.guava" && requested.name == "listenablefuture") {
-            useVersion("9999.0-empty-to-avoid-conflict-with-guava")
-        }
-    }
-}
-
 dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.material)
@@ -139,9 +134,6 @@ dependencies {
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.coroutines.android)
 
-    // Termux modules
-    implementation(project(":terminal-emulator"))
-    implementation(project(":termux-shared"))
     // termux-x11-app converted to library module so we can embed it in the same APK
     implementation(project(":termux-x11-app"))
 
