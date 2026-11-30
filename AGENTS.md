@@ -8,7 +8,7 @@ Single Android APK (`com.phoshdroid.app`) that boots Omarchy -- Hyprland plus th
 
 ## Layout
 
-- `app/` - our Kotlin, namespace `com.phoshdroid.app`. `LauncherActivity` owns the launch; `PhoshdroidApp` creates the notification channel and registers the two monitors; `DisplayShiftMonitor` records display changes; `DockMonitor` reacts to a dock (guest `ui` and `ui-scale` files, moving the X activity to the monitor); `SettingsFragment` holds the settings screen.
+- `app/` - our Kotlin, namespace `com.phoshdroid.app`. `LauncherActivity` owns the launch; `PhoshdroidApp` creates the notification channel and registers the two monitors; `DisplayShiftMonitor` records display changes; `DockMonitor` reacts to a dock (guest `ui` and `ui-scale` files, moving the X activity to the monitor); `SettingsActivity` hosts `SettingsFragment` for the settings screen.
 - `app/src/main/kotlin/com/phoshdroid/app/launch/` - the launch logic, one file per decision:
   - `LaunchDecision.kt` - the single WAIT/FORWARD/START rule behind `onCreate`, `onNewIntent` and `onResume`.
   - `LaunchReadiness.kt` - when to hand over: ready marker, 25 s fallback, 120 s cap, dead session.

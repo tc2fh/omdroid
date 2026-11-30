@@ -15,6 +15,7 @@ import androidx.core.app.NotificationCompat
 import com.phoshdroid.app.LauncherActivity
 import com.phoshdroid.app.PhoshdroidApp
 import com.phoshdroid.app.R
+import com.phoshdroid.app.SettingsActivity
 import com.phoshdroid.app.launch.DockStatusReader
 import com.phoshdroid.app.launch.GpuMode
 import com.phoshdroid.app.launch.GpuModeRule
@@ -738,10 +739,10 @@ class ProotService : Service() {
             PendingIntent.getActivity(
                 this,
                 1,
-                Intent(this, LauncherActivity::class.java).apply {
-                    action = LauncherActivity.ACTION_SETTINGS
+                Intent(this, SettingsActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
                 },
-                PendingIntent.FLAG_IMMUTABLE,
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )
 
         val stopIntent =

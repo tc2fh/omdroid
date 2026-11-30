@@ -34,6 +34,8 @@ import com.phoshdroid.app.launch.KeyCapture
 import com.phoshdroid.app.launch.LaunchAction
 import com.phoshdroid.app.launch.LaunchDecision
 import com.phoshdroid.app.launch.LaunchReadiness
+import com.phoshdroid.app.launch.LauncherIntentRoute
+import com.phoshdroid.app.launch.LauncherRoute
 import com.phoshdroid.app.launch.ReadyDecision
 import com.phoshdroid.app.launch.SessionPrep
 import com.phoshdroid.app.launch.SoftwareResolution
@@ -69,6 +71,7 @@ class LauncherActivity : AppCompatActivity() {
     // we kill the process and relaunch so the new proot run picks up the
     // current metrics. Persisted state survives process death.
     private var restartInFlight = false
+    private var suppressNextResumeForward = false
 
     /** Milliseconds since the launcher was created, for the contract's `launch:` lines. */
     private val createdAtMs = SystemClock.elapsedRealtime()
@@ -82,11 +85,8 @@ class LauncherActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
 
         if (intent?.action == ACTION_SETTINGS) {
-            setContentView(R.layout.activity_launcher)
-            supportFragmentManager
-                .beginTransaction()
-                .replace(android.R.id.content, SettingsFragment())
-                .commit()
+            openSettings()
+            finish()
             return
         }
 
@@ -102,81 +102,94 @@ class LauncherActivity : AppCompatActivity() {
 
         if (checkForDisplayShift("onCreate")) return
 
-        // The guest asked for a restart (Reboot in the Omarchy menu): the service has
-        // already ended the old session, so this is the START path (launch contract, section 11).
-        if (consumeSessionRestart(intent)) {
-            logLaunch("restart requested by the guest")
-            if (!bootstrapInProgress) startBootstrap()
-            return
-        }
-
-        // The service brought us here because the guest exited on its own.
-        // Show it; a session must never start from this screen.
-        val endedExitCode = consumeSessionEnded(intent)
-        if (endedExitCode != null) {
-            showSessionEnded(endedExitCode)
-            return
-        }
-
-        when (LaunchDecision.decide(bootstrapInProgress, bootstrapCompleted, ProotService.isRunning())) {
-            LaunchAction.WAIT -> {
-                // A previous LauncherActivity instance in this process already
-                // kicked off bootstrap — it is extracting or suspended in
-                // waitForDesktopReady. Starting a second one would tear down the
-                // first's X11 socket mid-setup, so show the splash and let it
-                // finish.
-                logLaunch("decision wait")
-            }
-
-            LaunchAction.FORWARD -> {
-                // The desktop is up behind MainActivity from a previous
-                // bootstrap in this process. Re-tapping the icon lands here;
-                // forward instead of sitting on the loading screen.
-                logLaunch("decision forward")
-                forwardToMainActivity()
-            }
-
-            LaunchAction.START -> {
-                logLaunch("decision start")
-                startBootstrap()
-            }
-        }
+        routeIntent(intent)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         // The launcher icon (or the FGS notification) was tapped while this
-        // LauncherActivity was already alive in the background. The same
-        // decision as onCreate: forward if the desktop is up, wait if a
-        // bootstrap is running, start otherwise (the previous session ended).
-        setIntent(intent)
-        if (restartInFlight) return
-        if (consumeSessionRestart(intent)) {
-            logLaunch("restart requested by the guest")
-            if (!bootstrapInProgress) startBootstrap()
-            return
-        }
-        val endedExitCode = consumeSessionEnded(intent)
-        if (endedExitCode != null) {
-            showSessionEnded(endedExitCode)
-            return
-        }
-        when (LaunchDecision.decide(bootstrapInProgress, bootstrapCompleted, ProotService.isRunning())) {
-            LaunchAction.WAIT -> logLaunch("decision wait")
-            LaunchAction.FORWARD -> {
-                logLaunch("decision forward")
-                forwardToMainActivity()
+        // LauncherActivity was already alive in the background. Preserve the
+        // existing splash/error intent when forwarding a legacy ACTION_SETTINGS.
+        if (intent.action != ACTION_SETTINGS) setIntent(intent)
+        routeIntent(intent)
+    }
+
+    private fun openSettings() {
+        suppressNextResumeForward = true
+        startActivity(
+            Intent(this, SettingsActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            },
+        )
+    }
+
+    private fun routeIntent(intent: Intent?) {
+        val sessionRestart = intent?.getBooleanExtra(EXTRA_SESSION_RESTART, false) == true
+        val sessionEndedExitCode =
+            if (intent?.getBooleanExtra(EXTRA_SESSION_ENDED, false) == true) {
+                intent.getIntExtra(EXTRA_SESSION_EXIT_CODE, -1)
+            } else {
+                null
             }
-            LaunchAction.START -> {
-                logLaunch("decision start")
-                startBootstrap()
+        when (
+            val route =
+                LauncherIntentRoute.decide(
+                    action = intent?.action,
+                    restartInFlight = restartInFlight,
+                    sessionRestart = sessionRestart,
+                    sessionEndedExitCode = sessionEndedExitCode,
+                    bootstrapInProgress = bootstrapInProgress,
+                    bootstrapCompleted = bootstrapCompleted,
+                    sessionRunning = ProotService.isRunning(),
+                )
+        ) {
+            LauncherRoute.OpenSettings -> openSettings()
+            LauncherRoute.Ignore -> Unit
+            LauncherRoute.Restart -> {
+                // The guest (or factory reset) asked for a restart: start a fresh
+                // session (launch contract, section 11).
+                consumeSessionRestart(intent)
+                logLaunch("restart requested by the guest")
+                if (!bootstrapInProgress) startBootstrap()
             }
+            is LauncherRoute.ShowEnded -> {
+                // The service brought us here because the guest exited on its own.
+                // Show it; a session must never start from this screen.
+                consumeSessionEnded(intent)
+                showSessionEnded(route.exitCode)
+            }
+            is LauncherRoute.Launch ->
+                when (route.action) {
+                    LaunchAction.WAIT -> {
+                        // A previous LauncherActivity instance in this process already
+                        // kicked off bootstrap — it is extracting or suspended in
+                        // waitForDesktopReady. Starting a second one would tear down the
+                        // first's X11 socket mid-setup, so show the splash and let it
+                        // finish.
+                        logLaunch("decision wait")
+                    }
+                    LaunchAction.FORWARD -> {
+                        // The desktop is up behind MainActivity from a previous
+                        // bootstrap in this process. Re-tapping the icon lands here;
+                        // forward instead of sitting on the loading screen.
+                        logLaunch("decision forward")
+                        forwardToMainActivity()
+                    }
+                    LaunchAction.START -> {
+                        logLaunch("decision start")
+                        startBootstrap()
+                    }
+                }
         }
     }
 
     override fun onResume() {
         super.onResume()
         if (restartInFlight || isFinishing) return
+        if (suppressNextResumeForward) {
+            suppressNextResumeForward = false
+            return
+        }
         // Catches the case where bootstrap completed while we were paused
         // (Android backed our startActivity call out as BAL_BLOCK). Only
         // FORWARD acts here: a START from onResume would restart the session
@@ -1032,7 +1045,7 @@ class LauncherActivity : AppCompatActivity() {
     }
 
     companion object {
-        const val ACTION_SETTINGS = "com.phoshdroid.app.SETTINGS"
+        const val ACTION_SETTINGS = LauncherIntentRoute.ACTION_SETTINGS
 
         // One switch shared by LauncherActivity and DisplayShiftMonitor: by
         // default a display size change is only recorded, because the guest

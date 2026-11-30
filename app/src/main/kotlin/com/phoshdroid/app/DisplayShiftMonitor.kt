@@ -82,6 +82,10 @@ class DisplayShiftMonitor(
         activity: Activity,
         source: String,
     ) {
+        // Settings may open in split-screen or pop-up view; its window bounds
+        // do not represent the desktop display and must not overwrite last_w/last_h.
+        if (activity is SettingsActivity) return
+
         // Skip while bootstrap is still running. LauncherActivity's own
         // onCreate covers the cold-start case; firing here before the
         // first proot session is up could create a restart loop on

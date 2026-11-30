@@ -88,7 +88,14 @@ class SettingsFragment : PreferenceFragmentCompat() {
                     filesDir,
                     "usr/var/lib/proot-distro/installed-rootfs/${ProotService.DISTRO_NAME}",
                 ).deleteRecursively()
-                requireActivity().recreate()
+                val activity = requireActivity()
+                activity.startActivity(
+                    Intent(activity, LauncherActivity::class.java).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                        putExtra(LauncherActivity.EXTRA_SESSION_RESTART, true)
+                    },
+                )
+                activity.finish()
             }
             .setNegativeButton("Cancel", null)
             .show()

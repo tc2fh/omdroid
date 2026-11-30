@@ -70,6 +70,15 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".SettingsActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity="com.phoshdroid.app.settings"
+            android:launchMode="singleTop"
+            android:label="@string/action_settings"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden" />
+
         <service
             android:name=".proot.ProotService"
             android:foregroundServiceType="specialUse"
