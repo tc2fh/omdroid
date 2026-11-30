@@ -583,7 +583,7 @@ and launch its standalone CLI in the guest. The default `mobile` UI uses
 `~/.config/omdroid/ui-pin` to `desktop`, then start a new guest session to use the
 panel. Codex installation and sign-in are separate, and local command
 execution requires explicit consent because its Linux sandbox cannot run under
-Android PRoot. See the [coding agents guide](docs/omarchy/agents.md) for setup,
+Android PRoot. See the [coding agents guide](docs/omarchy/coding-agents.md) for setup,
 the access boundary, and how to revoke consent or disable the integration.
 
 ## Credits
