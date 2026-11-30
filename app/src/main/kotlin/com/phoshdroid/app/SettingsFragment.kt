@@ -10,9 +10,11 @@ import androidx.preference.ListPreference
 import androidx.preference.Preference
 import androidx.preference.PreferenceFragmentCompat
 import androidx.preference.SwitchPreferenceCompat
+import com.phoshdroid.app.launch.TouchModeRule
 import com.phoshdroid.app.proot.ProotService
 import com.phoshdroid.app.settings.PhoshdroidPreferences
 import com.phoshdroid.app.storage.ShareRule
+import com.termux.x11.MainActivity
 import java.io.File
 
 class SettingsFragment : PreferenceFragmentCompat() {
@@ -40,7 +42,39 @@ class SettingsFragment : PreferenceFragmentCompat() {
                 }
             pref.summary = storageSummary(pref.value)
         }
+
+        findPreference<ListPreference>(PhoshdroidPreferences.KEY_DEFAULT_TOUCH_MODE)?.let { pref ->
+            pref.onPreferenceChangeListener =
+                Preference.OnPreferenceChangeListener { _, newValue ->
+                    activeX11Activity()?.setTrackpadMode(
+                        TouchModeRule.isTrackpadMode(newValue as? String),
+                        true,
+                    )
+                    true
+                }
+        }
+
+        findPreference<ListPreference>(PhoshdroidPreferences.KEY_TRACKPAD_SPEED)?.let { pref ->
+            pref.onPreferenceChangeListener =
+                Preference.OnPreferenceChangeListener { _, newValue ->
+                    activeX11Activity()?.applyTrackpadSpeed(
+                        TouchModeRule.resolveSpeedPercent(newValue as? String),
+                    )
+                    true
+                }
+        }
+
+        findPreference<SwitchPreferenceCompat>(PhoshdroidPreferences.KEY_TRACKPAD_TAP_TO_MOVE)?.let { pref ->
+            pref.onPreferenceChangeListener =
+                Preference.OnPreferenceChangeListener { _, newValue ->
+                    activeX11Activity()?.applyTapToMove(newValue as? Boolean ?: false)
+                    true
+                }
+        }
     }
+
+    private fun activeX11Activity(): MainActivity? =
+        MainActivity.getInstance()?.takeUnless { it.isFinishing || it.isDestroyed }
 
     override fun onResume() {
         super.onResume()

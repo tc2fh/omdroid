@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string-array name="default_touch_mode_entries">
+        <item>Direct touch (Recommended)</item>
+        <item>Trackpad mode</item>
+    </string-array>
+    <string-array name="default_touch_mode_values">
+        <item>3</item>
+        <item>1</item>
+    </string-array>
+
+    <string-array name="trackpad_speed_entries">
+        <item>50% (Slow)</item>
+        <item>75%</item>
+        <item>100% (Default)</item>
+        <item>150% (Fast)</item>
+        <item>200% (Very fast)</item>
+    </string-array>
+    <string-array name="trackpad_speed_values">
+        <item>50</item>
+        <item>75</item>
+        <item>100</item>
+        <item>150</item>
+        <item>200</item>
+    </string-array>
+</resources>

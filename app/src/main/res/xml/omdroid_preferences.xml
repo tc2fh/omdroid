@@ -39,6 +39,28 @@
     </PreferenceCategory>
 
     <PreferenceCategory app:title="Input">
+        <ListPreference
+            app:key="default_touch_mode"
+            app:title="@string/pref_default_touch_mode_title"
+            app:entries="@array/default_touch_mode_entries"
+            app:entryValues="@array/default_touch_mode_values"
+            app:defaultValue="3"
+            app:useSimpleSummaryProvider="true" />
+
+        <ListPreference
+            app:key="trackpad_speed"
+            app:title="@string/pref_trackpad_speed_title"
+            app:entries="@array/trackpad_speed_entries"
+            app:entryValues="@array/trackpad_speed_values"
+            app:defaultValue="100"
+            app:useSimpleSummaryProvider="true" />
+
+        <SwitchPreferenceCompat
+            app:key="trackpad_tap_to_move"
+            app:title="@string/pref_trackpad_tap_to_move_title"
+            app:summary="@string/pref_trackpad_tap_to_move_summary"
+            app:defaultValue="false" />
+
         <SwitchPreferenceCompat
             app:key="keyboard_follows_focus"
             app:title="Keyboard follows text focus"
