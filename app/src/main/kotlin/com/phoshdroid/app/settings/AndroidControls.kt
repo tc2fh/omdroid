@@ -35,7 +35,6 @@ import com.phoshdroid.app.launch.DisplayLaunch
 import com.termux.x11.MainActivity
 import java.io.File
 import java.nio.file.Files
-import java.nio.file.StandardOpenOption
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -71,12 +70,21 @@ class AndroidControls(
     private val state = AndroidState()
     private val main = Handler(Looper.getMainLooper())
     @Volatile private var running = false
-    private val wifiNetworks = AndroidWifiNetworks(context, directory, main, displayId, ::requestWifiName)
-    private val bluetooth = AndroidBluetooth(context, directory, main, displayId)
+    private val onSnapshotFailure: (String) -> Unit = { name ->
+        warn("Android controls: could not replace the $name snapshot")
+    }
+    private val wifiNetworks =
+        AndroidWifiNetworks(context, directory, main, displayId, ::requestWifiName, onSnapshotFailure)
+    private val bluetooth = AndroidBluetooth(context, directory, main, displayId, onSnapshotFailure)
     private var scheduled = false
+    private val publishRunnable =
+        Runnable {
+            scheduled = false
+            if (running) publishNow()
+        }
     private var requestObserver: FileObserver? = null
     private var registered = false
-    private var lastWarningAt = 0L
+    private var lastWarningAt = -WARN_INTERVAL_MS
     private var lastAction: String? = null
     private var lastActionAt = 0L
     private val application = context.applicationContext as Application
@@ -154,6 +162,7 @@ class AndroidControls(
     private val networkCallback =
         object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
+                if (!running) return
                 // Registering an empty request matches every network; the capabilities say which
                 // transport each one uses. getAllNetworks() is deprecated as of our minSdk.
                 networks[network] =
@@ -168,18 +177,21 @@ class AndroidControls(
                 network: Network,
                 capabilities: NetworkCapabilities,
             ) {
+                if (!running) return
                 networks[network] = capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
                 networkKnown = true
                 schedule()
             }
 
             override fun onLost(network: Network) {
+                if (!running) return
                 networks.remove(network)
                 networkKnown = true
                 schedule()
             }
 
             override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
+                if (!running) return
                 schedule()
             }
         }
@@ -207,7 +219,8 @@ class AndroidControls(
     fun stop() {
         if (!running) return
         running = false
-        main.removeCallbacksAndMessages(null)
+        main.removeCallbacks(refresh)
+        main.removeCallbacks(publishRunnable)
         scheduled = false
         requestObserver?.stopWatching()
         requestObserver = null
@@ -254,7 +267,7 @@ class AndroidControls(
                 resolver.registerContentObserver(uri, false, settingsObserver)
             }
             context.getSystemService(ConnectivityManager::class.java)
-                ?.registerNetworkCallback(NetworkRequest.Builder().build(), networkCallback)
+                ?.registerNetworkCallback(NetworkRequest.Builder().build(), networkCallback, main)
         } catch (error: Exception) {
             warn("Android controls: could not register the state listeners", error)
         }
@@ -319,10 +332,7 @@ class AndroidControls(
     private fun schedule() {
         if (!running || scheduled) return
         scheduled = true
-        main.post {
-            scheduled = false
-            if (running) publishNow()
-        }
+        main.post(publishRunnable)
     }
 
     private fun publishNow(refreshAll: Boolean = false) {
@@ -634,13 +644,7 @@ internal fun writeSnapshot(
     directory: File,
     name: String,
     body: String,
-): Boolean {
-    val temporary = File(directory, "$name.new")
-    Files.deleteIfExists(temporary.toPath())
-    Files.newOutputStream(temporary.toPath(), StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)
-        .use { it.write(body.toByteArray()) }
-    return temporary.renameTo(File(directory, name))
-}
+): Boolean = SnapshotWriter.write(directory, name, body)
 
 /**
  * True when [file] is a real directory, not a symbolic link, and exists. The guest can write the

@@ -17,7 +17,10 @@
     <string name="error_session_ended">The desktop session ended.</string>
     <string name="error_session_stopped_unexpectedly">The desktop session stopped unexpectedly (exit %1$d).</string>
     <string name="error_desktop_not_started">The desktop did not start (%1$s).</string>
+    <string name="error_x_server_failed">The display server did not start. Tap Start again to retry.</string>
+    <string name="error_x_server_restart_required">The display server stopped responding. Restart the app to recover.</string>
     <string name="action_start_again">Start again</string>
+    <string name="action_restart_app">Restart app</string>
     <string name="welcome_toast">Swipe from the top for Omarchy. Access Omdroid settings from the notification.</string>
     <!-- What Settings → Accessibility calls Termux:X11's KeyInterceptor in this app
          (see the service redeclaration in AndroidManifest.xml). -->

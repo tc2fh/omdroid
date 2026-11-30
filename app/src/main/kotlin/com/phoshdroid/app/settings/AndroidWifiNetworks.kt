@@ -30,12 +30,14 @@ internal class AndroidWifiNetworks(
     private val main: Handler,
     private val displayId: Int?,
     private val requestAccess: () -> Unit,
+    private val onSnapshotFailure: (String) -> Unit = {},
 ) {
     private val requests = File(directory, "wifi-requests")
     private val wifi get() = context.getSystemService(WifiManager::class.java)
     private var observeUntil = 0L
     private var ping: Any? = null
     private var probing = false
+    private var sessionToken = 0L
     private var executor = Executors.newSingleThreadExecutor()
     private val metricsTick = object : Runnable {
         override fun run() {
@@ -43,9 +45,15 @@ internal class AndroidWifiNetworks(
             publish()
             if (!probing) {
                 probing = true
+                val token = sessionToken
                 executor.execute {
                     val measured = measurePing()
-                    main.post { probing = false; if (running) ping = measured }
+                    main.post {
+                        if (running && sessionToken == token) {
+                            probing = false
+                            ping = measured
+                        }
+                    }
                 }
             }
             main.postDelayed(this, 1500)
@@ -86,6 +94,7 @@ internal class AndroidWifiNetworks(
     }
 
     fun start() {
+        if (running) return
         if (executor.isShutdown) executor = Executors.newSingleThreadExecutor()
         if (!usableDirectory(requests)) return
         requests.listFiles()?.take(64)?.forEach { it.delete() }
@@ -93,6 +102,8 @@ internal class AndroidWifiNetworks(
         // under a privileged UID other than system. Join results remain app-private.
         ContextCompat.registerReceiver(context, receiver, IntentFilter(WifiManager.SCAN_RESULTS_AVAILABLE_ACTION), ContextCompat.RECEIVER_EXPORTED)
         ContextCompat.registerReceiver(context, joinReceiver, IntentFilter(WifiJoinActivity.RESULT_ACTION), ContextCompat.RECEIVER_NOT_EXPORTED)
+        sessionToken++
+        probing = false
         running = true
         observer = object : FileObserver(requests, MOVED_TO or CLOSE_WRITE) {
             override fun onEvent(event: Int, path: String?) {
@@ -105,6 +116,8 @@ internal class AndroidWifiNetworks(
     fun stop() {
         if (!running) return
         running = false
+        sessionToken++
+        probing = false
         observer?.stopWatching()
         observer = null
         main.removeCallbacks(scanTimeout)
@@ -226,6 +239,8 @@ internal class AndroidWifiNetworks(
             if (rx >= 0 && tx >= 0) body.put("rx_bytes", rx).put("tx_bytes", tx)
             ping?.let { body.put("internet_ping_ms", it) }
         }
-        writeSnapshot(directory, "wifi.json", body.toString())
+        if (!writeSnapshot(directory, "wifi.json", body.toString())) {
+            onSnapshotFailure("wifi.json")
+        }
     }
 }

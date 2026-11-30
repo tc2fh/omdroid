@@ -32,8 +32,13 @@ import java.util.UUID
 
 /** Android data/actions for the stock desktop widget. No MAC addresses or pairing keys cross into the guest. */
 @SuppressLint("MissingPermission") // Each entry point reads current runtime permissions; service calls can still refuse.
-internal class AndroidBluetooth(private val context: Context, private val directory: File,
-    private val main: Handler, private val displayId: Int?) {
+internal class AndroidBluetooth(
+    private val context: Context,
+    private val directory: File,
+    private val main: Handler,
+    private val displayId: Int?,
+    private val onSnapshotFailure: (String) -> Unit = {},
+) {
     private val adapter get() = context.getSystemService(BluetoothManager::class.java)?.adapter
     private val requests = File(directory, "bluetooth-requests")
     private data class Entry(val device: BluetoothDevice, val id: String = UUID.randomUUID().toString().replace("-", ""),
@@ -336,11 +341,13 @@ internal class AndroidBluetooth(private val context: Context, private val direct
                     .put("connected", address in connected && bond != BluetoothDevice.BOND_BONDING).put("seenAt", entry.seenAt))
             }
         }
-        writeSnapshot(directory, "bluetooth.json", JSONObject().put("schema", 1).put("timestamp", now)
-            .put("available", adapter != null).put("permitted", access).put("enabled", enabled)
-            .put("scanning", access && enabled && (ownsClassicScan || ownsLeScan) && SystemClock.elapsedRealtime() < scanUntil)
-            .put("status", if (!access) "permission" else status).put("devices", rows)
-            .put("result", if (access) result else "").put("resultDevice", if (access) resultDevice else "")
-            .put("resultAt", resultStamp).toString())
+        val written =
+            writeSnapshot(directory, "bluetooth.json", JSONObject().put("schema", 1).put("timestamp", now)
+                .put("available", adapter != null).put("permitted", access).put("enabled", enabled)
+                .put("scanning", access && enabled && (ownsClassicScan || ownsLeScan) && SystemClock.elapsedRealtime() < scanUntil)
+                .put("status", if (!access) "permission" else status).put("devices", rows)
+                .put("result", if (access) result else "").put("resultDevice", if (access) resultDevice else "")
+                .put("resultAt", resultStamp).toString())
+        if (!written) onSnapshotFailure("bluetooth.json")
     }
 }
