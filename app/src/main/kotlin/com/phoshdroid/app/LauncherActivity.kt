@@ -650,11 +650,15 @@ class LauncherActivity : AppCompatActivity() {
             .edit()
             // Seed Termux:X11's touch mode and trackpad settings from Omdroid preferences.
             // touchMode is a ListPreference (String: "3" direct touch or "1" trackpad),
-            // trackpadSpeedFactor is an IntPreference (percentage 25..300), and tapToMove is a
-            // BooleanPreference.
+            // trackpadSpeedFactor is an IntPreference (percentage 25..300), and
+            // trackpadTapToClick / tapToMove are BooleanPreferences.
             .putString("touchMode", TouchModeRule.resolveTouchMode(sessionPrefs.defaultTouchMode))
             .putInt("trackpadSpeedFactor", sessionPrefs.trackpadSpeedPercent)
+            .putBoolean("trackpadTapToClick", TouchModeRule.resolveTapToClick(sessionPrefs.trackpadTapToClick))
             .putBoolean("tapToMove", TouchModeRule.resolveTapToMove(sessionPrefs.trackpadTapToMove))
+            // Auto-release sticky one-shot SHIFT / SUPER / CTRL / ALT modifiers on the extra-keys
+            // bar after sending a chord like SUPER + SPACE (long-press still locks them).
+            .putBoolean("useTermuxEKBarBehaviour", true)
             // Software GPU mode rasterises on the CPU, so an undocked scale-2 session draws at
             // half each axis and Xlorie upscales the texture to the surface (a quarter of the
             // pixels for the same desktop; docs/omarchy/r11-memory.md). Every other case — the

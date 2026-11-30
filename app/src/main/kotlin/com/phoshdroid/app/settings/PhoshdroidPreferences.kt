@@ -98,6 +98,14 @@ class PhoshdroidPreferences(context: Context) {
                 .apply()
 
     /**
+     * Whether tapping the trackpad surface fires clicks (`true`) instead of using the dedicated
+     * on-screen Left and Right click buttons (`false`, default).
+     */
+    var trackpadTapToClick: Boolean
+        get() = TouchModeRule.resolveTapToClick(prefs.getBoolean(KEY_TRACKPAD_TAP_TO_CLICK, false))
+        set(value) = prefs.edit().putBoolean(KEY_TRACKPAD_TAP_TO_CLICK, TouchModeRule.resolveTapToClick(value)).apply()
+
+    /**
      * Whether dragging in trackpad mode uses double-tap-and-drag (`true`) instead of long-press
      * (`false`, default).
      */
@@ -150,6 +158,7 @@ class PhoshdroidPreferences(context: Context) {
         const val KEY_KEYBOARD_FOLLOWS_FOCUS = "keyboard_follows_focus"
         const val KEY_DEFAULT_TOUCH_MODE = "default_touch_mode"
         const val KEY_TRACKPAD_SPEED = "trackpad_speed"
+        const val KEY_TRACKPAD_TAP_TO_CLICK = "trackpad_tap_to_click"
         const val KEY_TRACKPAD_TAP_TO_MOVE = "trackpad_tap_to_move"
     }
 }

@@ -56,7 +56,14 @@
             app:useSimpleSummaryProvider="true" />
 
         <SwitchPreferenceCompat
+            app:key="trackpad_tap_to_click"
+            app:title="@string/trackpad_tap_to_click_title"
+            app:summary="@string/trackpad_tap_to_click_summary"
+            app:defaultValue="false" />
+
+        <SwitchPreferenceCompat
             app:key="trackpad_tap_to_move"
+            app:dependency="trackpad_tap_to_click"
             app:title="@string/pref_trackpad_tap_to_move_title"
             app:summary="@string/pref_trackpad_tap_to_move_summary"
             app:defaultValue="false" />

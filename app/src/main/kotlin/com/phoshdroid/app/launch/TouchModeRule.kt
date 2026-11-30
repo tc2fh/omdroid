@@ -4,8 +4,8 @@ package com.phoshdroid.app.launch
  * Pure rules for the user's default touch input mode and trackpad settings.
  *
  * Termux:X11 stores `touchMode` as `"1"` (simulated trackpad) or `"3"` (direct multi-touch),
- * `trackpadSpeedFactor` as an integer percentage (`25`..`300`, default `100`), and `tapToMove`
- * as a boolean.
+ * `trackpadSpeedFactor` as an integer percentage (`25`..`300`, default `100`),
+ * `trackpadTapToClick` as a boolean (default `false`), and `tapToMove` as a boolean.
  */
 object TouchModeRule {
     const val MODE_TRACKPAD = "1"
@@ -28,5 +28,9 @@ object TouchModeRule {
         raw?.trim()?.toIntOrNull()?.coerceIn(MIN_SPEED_PERCENT, MAX_SPEED_PERCENT)
             ?: DEFAULT_SPEED_PERCENT
 
+    fun resolveTapToClick(raw: Boolean = false): Boolean = raw
+
     fun resolveTapToMove(raw: Boolean): Boolean = raw
+
+    fun effectiveTapToMove(tapToClick: Boolean, tapToMove: Boolean): Boolean = tapToClick && tapToMove
 }
