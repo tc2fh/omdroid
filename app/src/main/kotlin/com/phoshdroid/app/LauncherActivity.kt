@@ -39,6 +39,7 @@ import com.phoshdroid.app.launch.LauncherRoute
 import com.phoshdroid.app.launch.ReadyDecision
 import com.phoshdroid.app.launch.SessionPrep
 import com.phoshdroid.app.launch.SoftwareResolution
+import com.phoshdroid.app.launch.TouchModeRule
 import com.phoshdroid.app.launch.UiModeFile
 import com.phoshdroid.app.launch.UiScale
 import com.phoshdroid.app.launch.UiScaleFile
@@ -595,16 +596,18 @@ class LauncherActivity : AppCompatActivity() {
         // there is no root-side prep script to feed. The launcher prepares the
         // runtime dir (SessionPrep); ProotService writes resolv.conf.
 
-        // Termux:X11 input mode "3" = direct touch: each finger reaches the X server as an XI2
-        // touch point, cage turns it into wl_touch for the nested Hyprland, and the patched
-        // aquamarine the APK syncs to /etc/phoshdroid/lib (rootfs/overlay/etc/phoshdroid/lib,
-        // patch 0002) gives Hyprland the touch device that aquamarine 0.14.0 lacked. So a tap,
-        // a quick flick, a swipe with no hold and a second finger all arrive as real touch,
-        // which the mobile UI gestures (dock swipe-up, back edge, card flicks) need. Measured
-        // on device in round 5, see docs/omarchy/r5-touch-device-report.md. Without that
-        // library Hyprland has no touch device and every touch is dropped (round 4,
-        // docs/omarchy/r4-touch-report.md); "2" (simulated touch: a tap is a click, a drag
-        // needs a hold first) is the fallback for that case.
+        // Termux:X11 input mode defaults to "3" (direct touch): each finger reaches the X server
+        // as an XI2 touch point, cage turns it into wl_touch for the nested Hyprland, and the
+        // patched aquamarine the APK syncs to /etc/phoshdroid/lib
+        // (rootfs/overlay/etc/phoshdroid/lib, patch 0002) gives Hyprland the touch device that
+        // aquamarine 0.14.0 lacked. So a tap, a quick flick, a swipe with no hold and a second
+        // finger all arrive as real touch, which the mobile UI gestures (dock swipe-up, back edge,
+        // card flicks) need. Measured on device in round 5, see
+        // docs/omarchy/r5-touch-device-report.md. Users can also pick "1" (trackpad mode: sliding
+        // a finger moves the mouse cursor) in Settings or toggle it live in-session. Without the
+        // patched library Hyprland has no touch device and every touch is dropped (round 4,
+        // docs/omarchy/r4-touch-report.md); "2" (simulated touch: a tap is a click, a drag needs a
+        // hold first) is the fallback for that case.
         // Also hide the additional keyboard toolbar so phosh owns the full surface
         // height — its lockscreen unlock gesture needs to originate from the bottom edge.
         //
@@ -645,7 +648,13 @@ class LauncherActivity : AppCompatActivity() {
         androidx.preference.PreferenceManager
             .getDefaultSharedPreferences(this)
             .edit()
-            .putString("touchMode", "3")
+            // Seed Termux:X11's touch mode and trackpad settings from Omdroid preferences.
+            // touchMode is a ListPreference (String: "3" direct touch or "1" trackpad),
+            // trackpadSpeedFactor is an IntPreference (percentage 25..300), and tapToMove is a
+            // BooleanPreference.
+            .putString("touchMode", TouchModeRule.resolveTouchMode(sessionPrefs.defaultTouchMode))
+            .putInt("trackpadSpeedFactor", sessionPrefs.trackpadSpeedPercent)
+            .putBoolean("tapToMove", TouchModeRule.resolveTapToMove(sessionPrefs.trackpadTapToMove))
             // Software GPU mode rasterises on the CPU, so an undocked scale-2 session draws at
             // half each axis and Xlorie upscales the texture to the surface (a quarter of the
             // pixels for the same desktop; docs/omarchy/r11-memory.md). Every other case — the

@@ -2,6 +2,7 @@ package com.phoshdroid.app.settings
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.phoshdroid.app.launch.TouchModeRule
 
 class PhoshdroidPreferences(context: Context) {
 
@@ -76,6 +77,35 @@ class PhoshdroidPreferences(context: Context) {
         set(value) = prefs.edit().putBoolean(KEY_KEYBOARD_FOLLOWS_FOCUS, value).apply()
 
     /**
+     * Default touch input mode seeded into Termux:X11 at session start: `"3"` (direct touch,
+     * default) or `"1"` (trackpad mode). Normalised by [TouchModeRule.resolveTouchMode].
+     */
+    var defaultTouchMode: String
+        get() = TouchModeRule.resolveTouchMode(prefs.getString(KEY_DEFAULT_TOUCH_MODE, TouchModeRule.MODE_DIRECT_TOUCH))
+        set(value) = prefs.edit().putString(KEY_DEFAULT_TOUCH_MODE, TouchModeRule.resolveTouchMode(value)).apply()
+
+    /**
+     * Trackpad cursor speed multiplier as a percentage (`25`..`300`, default `100`).
+     * Stored as a String in SharedPreferences because the settings screen binds this key to a
+     * [androidx.preference.ListPreference].
+     */
+    var trackpadSpeedPercent: Int
+        get() = TouchModeRule.resolveSpeedPercent(prefs.getString(KEY_TRACKPAD_SPEED, null))
+        set(value) =
+            prefs
+                .edit()
+                .putString(KEY_TRACKPAD_SPEED, TouchModeRule.resolveSpeedPercent(value.toString()).toString())
+                .apply()
+
+    /**
+     * Whether dragging in trackpad mode uses double-tap-and-drag (`true`) instead of long-press
+     * (`false`, default).
+     */
+    var trackpadTapToMove: Boolean
+        get() = TouchModeRule.resolveTapToMove(prefs.getBoolean(KEY_TRACKPAD_TAP_TO_MOVE, false))
+        set(value) = prefs.edit().putBoolean(KEY_TRACKPAD_TAP_TO_MOVE, TouchModeRule.resolveTapToMove(value)).apply()
+
+    /**
      * How Android storage reaches the guest (`~/Phone`, contract section 10): `on` (default),
      * `auto` (share only while the app holds all-files access) or `off`. The decision itself is
      * [com.phoshdroid.app.storage.ShareRule.resolve], called from the session start.
@@ -118,5 +148,8 @@ class PhoshdroidPreferences(context: Context) {
     companion object {
         const val PREFS_NAME = "phoshdroid_prefs"
         const val KEY_KEYBOARD_FOLLOWS_FOCUS = "keyboard_follows_focus"
+        const val KEY_DEFAULT_TOUCH_MODE = "default_touch_mode"
+        const val KEY_TRACKPAD_SPEED = "trackpad_speed"
+        const val KEY_TRACKPAD_TAP_TO_MOVE = "trackpad_tap_to_move"
     }
 }
