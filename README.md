@@ -403,7 +403,8 @@ git config core.hooksPath .githooks     # optional: pre-push runs the unit tests
 ```
 
 The toolchain is JDK 17, Gradle 8.11.1, AGP 8.7.3 and Kotlin 2.1.0, with
-`compileSdk`/`targetSdk` 35, `minSdk` 31 and NDK 27.2.12479018.
+`compileSdk`/`targetSdk` 35, `minSdk` 31 and NDK 27.2.12479018 (`arm64-v8a` only,
+pinned on both `:app` and `:termux-x11-app`).
 
 The CI gate is `./gradlew :app:lintDebug` and `./gradlew :app:test`. CI does not
 assemble the APK, because the guest asset is too large for it.
@@ -460,8 +461,8 @@ start unless the APK carries it.
   `omarchy-plugin-index.sh`, `omdroid-ui.sh` (the mobile/desktop switch), `omamobile/` (the
   vendored phone plugins), `lib/` (the patched aquamarine) and the fake `/proc` files.
   `patches/aquamarine/` and `build-aquamarine.sh` produce that library.
-- `termux-x11/` -- the Xlorie X server; `termux-app/` -- emulator and shared libraries.
-  Both are submodules on the `phoshdroid-integration` branch.
+- `termux-x11/` -- the Xlorie X server, a submodule on the `phoshdroid-integration` branch
+  (pinned to NDK 27.2.12479018 and `arm64-v8a` in the root `build.gradle.kts`).
 - `docs/omarchy/` -- architecture, the launch contract, the payload audit, the reports and the tools;
   `docs/brand/` -- the logo generator and its outputs.
 
@@ -619,12 +620,10 @@ licence each is distributed under:
 
 - [**Termux:X11**](https://github.com/termux/termux-x11) -- the X server embedded in the app,
   with its touch, keyboard and key-interceptor code. GPL-3.0. Omdroid builds a fork,
-  [`zweck/termux-x11`](https://github.com/zweck/termux-x11) (`phoshdroid-integration` branch).
-- [**Termux**](https://github.com/termux/termux-app) -- the terminal emulator and shared
-  libraries the app uses. GPL-3.0 only, with Apache-2.0 parts. The app's own Termux prefix
-  (bash, proot and their libraries) comes from
-  [**termux-packages**](https://github.com/termux/termux-packages), each package under its own
-  licence.
+  [`tc2fh/termux-x11`](https://github.com/tc2fh/termux-x11) (forked from
+  [`zweck/termux-x11`](https://github.com/zweck/termux-x11), `phoshdroid-integration` branch).
+- [**termux-packages**](https://github.com/termux/termux-packages) -- the app's own Termux
+  prefix (bash, proot and their libraries), each package under its own licence.
 - [**PRoot**](https://proot-me.github.io/) (Termux's build) -- runs the whole guest as an
   unprivileged user inside the app, with no root needed. GPL-2.0.
 - [**cage**](https://github.com/cage-kiosk/cage) on
@@ -644,4 +643,4 @@ Omdroid is not affiliated with Omarchy, Hyprland, Termux or any of the projects 
 ## Licence
 
 The code in this repository is MIT licensed; see [`LICENSE`](LICENSE). The bundled
-guest image and the Termux submodules keep their own licences.
+guest image and the Termux:X11 submodule keep their own licences.
