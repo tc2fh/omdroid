@@ -14,6 +14,70 @@ jobs:
         with:
           submodules: recursive
 
+      - name: Check LF line endings
+        run: |
+          python3 - <<'PY'
+          import os
+          import subprocess
+          import sys
+
+          ls = subprocess.run(
+              ["git", "ls-files", "-z", "-s"],
+              check=True,
+              capture_output=True,
+          ).stdout
+          paths = []
+          for rec in ls.split(b"\0"):
+              if not rec:
+                  continue
+              meta, path = rec.split(b"\t", 1)
+              mode = meta.split(b" ", 1)[0]
+              if mode in (b"100644", b"100755"):
+                  paths.append(path)
+
+          if not paths:
+              sys.exit(0)
+
+          attr_out = subprocess.run(
+              ["git", "check-attr", "-z", "--stdin", "binary", "eol"],
+              input=b"\0".join(paths) + b"\0",
+              check=True,
+              capture_output=True,
+          ).stdout
+          tokens = attr_out.split(b"\0")
+          if tokens and tokens[-1] == b"":
+              tokens.pop()
+          if len(tokens) != len(paths) * 6:
+              sys.exit(f"unexpected git check-attr output: {len(tokens)} tokens for {len(paths)} files")
+
+          attrs = {}
+          for i in range(0, len(tokens), 3):
+              attrs.setdefault(tokens[i], {})[tokens[i + 1]] = tokens[i + 2]
+
+          bad = []
+          checked = 0
+          for path in paths:
+              file_attrs = attrs.get(path, {})
+              # Check binary=set (not text=unset) so -text -eol hash-pinned patches/XMLs stay covered.
+              if file_attrs.get(b"binary") == b"set":
+                  continue
+              if file_attrs.get(b"eol") == b"crlf" or path.lower().endswith(b".bat"):
+                  continue
+              checked += 1
+              with open(path, "rb") as f:
+                  if b"\r" in f.read():
+                      bad.append(os.fsdecode(path))
+
+          if bad:
+              print("ERROR: CR (0x0d) byte found in tracked non-binary LF files:", file=sys.stderr)
+              for p in bad:
+                  print(f"  {p}", file=sys.stderr)
+              print("Convert to LF, or mark binary / eol=crlf in .gitattributes if intentional.", file=sys.stderr)
+              sys.exit(1)
+
+          print(f"OK: {checked} tracked files verified LF-only (no CR bytes).")
+          PY
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
