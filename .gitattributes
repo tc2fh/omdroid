@@ -1,0 +1,48 @@
+# Enforce LF line endings across all text files regardless of core.autocrlf,
+# so guest shell/Python scripts, QML, and build tooling never break on Windows
+# checkouts (e.g., #!/bin/bash\r\n or mismatched SHA256-pinned inputs).
+* text=auto eol=lf
+
+# Windows batch scripts require CRLF.
+*.bat text eol=crlf
+
+# Hash-pinned patches and Wayland protocol XMLs: disable Git EOL conversion
+# so checkout/checkin never alters their bytes (diffs remain readable; CI
+# still rejects any CR byte in these files).
+rootfs/patches/**/*.patch -text -eol
+rootfs/text-focus/protocols/**/*.xml -text -eol
+
+# Binary files: never convert line endings, diff, or merge.
+# Shared libraries (including versioned sonames such as libaquamarine.so.13)
+*.so binary
+*.so.[0-9]* binary
+
+# Extensionless ELF binaries shipped in the guest overlay
+rootfs/overlay/etc/phoshdroid/bin/omdroid-text-focus binary
+rootfs/overlay/etc/phoshdroid/bin/omdroid-text-focus-a11y binary
+
+# Images and video
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.ico binary
+*.mp4 binary
+
+# Archives, JVM/Android packages, and generated binary assets
+*.jar binary
+*.apk binary
+*.aab binary
+*.zip binary
+*.tar binary
+*.gz binary
+*.xz binary
+*.zst binary
+*.bin binary
+
+# Fonts
+*.ttf binary
+*.otf binary
+*.woff binary
+*.woff2 binary
