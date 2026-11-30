@@ -84,6 +84,12 @@ class AndroidControls(
     private val rotationPreferenceListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (key == null || key == "forceOrientation") schedule()
     }
+    private val phoshdroidPreferences = PhoshdroidPreferences(context)
+    private val omdroidPreferences: SharedPreferences =
+        context.getSharedPreferences(PhoshdroidPreferences.PREFS_NAME, Context.MODE_PRIVATE)
+    private val omdroidPreferenceListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == null || key == PhoshdroidPreferences.KEY_KEYBOARD_FOLLOWS_FOCUS) schedule()
+    }
     private val lifecycle = object : Application.ActivityLifecycleCallbacks {
         override fun onActivityResumed(activity: Activity) {
             // The first snapshot can precede MainActivity; a resumed/docked activity may use
@@ -232,6 +238,7 @@ class AndroidControls(
                 addAction("android.media.STREAM_DEVICES_CHANGED_ACTION")            }
         try {
             application.registerActivityLifecycleCallbacks(lifecycle)
+            omdroidPreferences.registerOnSharedPreferenceChangeListener(omdroidPreferenceListener)
             // System broadcasts still reach a receiver that is not exported; another app's may not.
             ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
             val resolver = context.contentResolver
@@ -257,6 +264,7 @@ class AndroidControls(
         if (!registered) return
         registered = false
         application.unregisterActivityLifecycleCallbacks(lifecycle)
+        omdroidPreferences.unregisterOnSharedPreferenceChangeListener(omdroidPreferenceListener)
         rotationPreferences?.unregisterOnSharedPreferenceChangeListener(rotationPreferenceListener)
         rotationPreferences = null
         runCatching { context.unregisterReceiver(receiver) }
@@ -355,6 +363,7 @@ class AndroidControls(
                 },
             "airplaneMode" to field { Settings.Global.getInt(resolver, Settings.Global.AIRPLANE_MODE_ON) == 1 },
             "rotationLocked" to field { rotationLocked() },
+            "autoKeyboard" to field { phoshdroidPreferences.keyboardFollowsFocus },
             "powerSave" to field { power?.isPowerSaveMode },
             "batteryPercent" to
                 field {
@@ -412,6 +421,18 @@ class AndroidControls(
         }
         if (action == "rotation-lock" || action == "rotation-auto") {
             setRotationLock(action == "rotation-lock")
+            return
+        }
+        if (action == "auto-keyboard-on" || action == "auto-keyboard-off") {
+            val enabled = action == "auto-keyboard-on"
+            try {
+                phoshdroidPreferences.keyboardFollowsFocus = enabled
+                Log.i("AndroidControls", "auto-keyboard set to $enabled")
+            } catch (error: Exception) {
+                warn("Android auto-keyboard change failed", error)
+            } finally {
+                schedule()
+            }
             return
         }
         val intentAction = when (action) {

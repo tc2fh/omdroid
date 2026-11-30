@@ -1,10 +1,12 @@
 package com.phoshdroid.app.proot
 
 import android.app.Notification
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
 import android.os.Handler
 import android.os.IBinder
 import android.os.FileObserver
@@ -59,6 +61,19 @@ class ProotService : Service() {
     private var userRequest: SessionAction? = null
     private var requestObserver: FileObserver? = null
     private var textFocusWatcher: TextFocusWatcher? = null
+    @Volatile
+    private var pendingShowOnWindowFocus = false
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var prefsRegistered = false
+    private var lastKeyboardFollowsFocus = true
+    private val prefsListener =
+        SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key != null && key != PhoshdroidPreferences.KEY_KEYBOARD_FOLLOWS_FOCUS) {
+                return@OnSharedPreferenceChangeListener
+            }
+            if (!active || stopping) return@OnSharedPreferenceChangeListener
+            mainHandler.post { syncKeyboardFollowsFocus() }
+        }
     private val requestFinished = java.util.concurrent.atomic.AtomicBoolean(false)
     private var width = 0
     private var height = 0
@@ -106,6 +121,18 @@ class ProotService : Service() {
                 stopSession()
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
+                return START_NOT_STICKY
+            }
+            ACTION_TOGGLE_AUTO_IME -> {
+                if (!active || stopping) {
+                    stopSelf(startId)
+                    return START_NOT_STICKY
+                }
+                val prefs = PhoshdroidPreferences(this)
+                val next = !prefs.keyboardFollowsFocus
+                prefs.keyboardFollowsFocus = next
+                android.util.Log.i("Phoshdroid", "ime: auto-keyboard toggled via notification -> $next")
+                syncKeyboardFollowsFocus(forceNotification = true)
                 return START_NOT_STICKY
             }
         }
@@ -211,6 +238,7 @@ class ProotService : Service() {
 
         startRequestWatcher()
         startTextFocusWatcher()
+        startPrefsListener()
         androidControls =
             AndroidControls(applicationContext, File(prefixDir), sessionDisplayId).also { it.start() }
 
@@ -258,17 +286,63 @@ class ProotService : Service() {
      * wrote before the observer existed is read once at start.
      */
     private fun startTextFocusWatcher() {
-        textFocusWatcher?.stop()
+        stopTextFocusWatcher()
         // The builder owns the path (it also binds the dir as the guest's XDG_RUNTIME_DIR).
         val builder = commandBuilder ?: return
         val dir = File(builder.runtimeDir)
+        MainActivity.setOnWindowFocusRegained {
+            if (pendingShowOnWindowFocus && active && !stopping) {
+                pendingShowOnWindowFocus = false
+                textFocusWatcher?.let { applyTextFocus(it.readNow()) }
+            }
+        }
         textFocusWatcher =
             TextFocusWatcher(dir, onFocus = { focus -> applyTextFocus(focus) }).also { it.start() }
     }
 
     private fun stopTextFocusWatcher() {
+        pendingShowOnWindowFocus = false
+        MainActivity.setOnWindowFocusRegained(null)
         textFocusWatcher?.stop()
         textFocusWatcher = null
+    }
+
+    private fun startPrefsListener() {
+        stopPrefsListener()
+        lastKeyboardFollowsFocus = PhoshdroidPreferences(this).keyboardFollowsFocus
+        getSharedPreferences(PhoshdroidPreferences.PREFS_NAME, Context.MODE_PRIVATE)
+            .registerOnSharedPreferenceChangeListener(prefsListener)
+        prefsRegistered = true
+    }
+
+    private fun stopPrefsListener() {
+        if (!prefsRegistered) return
+        prefsRegistered = false
+        getSharedPreferences(PhoshdroidPreferences.PREFS_NAME, Context.MODE_PRIVATE)
+            .unregisterOnSharedPreferenceChangeListener(prefsListener)
+    }
+
+    private fun syncKeyboardFollowsFocus(forceNotification: Boolean = false) {
+        if (!active || stopping) return
+        val enabled = PhoshdroidPreferences(this).keyboardFollowsFocus
+        val changed = enabled != lastKeyboardFollowsFocus
+        val flippedOn = !lastKeyboardFollowsFocus && enabled
+        lastKeyboardFollowsFocus = enabled
+        if (!enabled) {
+            pendingShowOnWindowFocus = false
+        }
+        if (changed || forceNotification) {
+            refreshNotification()
+        }
+        if (flippedOn) {
+            textFocusWatcher?.let { applyTextFocus(it.readNow(), deferOnUnfocusedShow = true) }
+        }
+    }
+
+    private fun refreshNotification() {
+        if (!active || stopping) return
+        getSystemService(NotificationManager::class.java)
+            ?.notify(NOTIFICATION_ID, buildNotification())
     }
 
     /**
@@ -281,7 +355,12 @@ class ProotService : Service() {
      * `src=` in the log line names which producer held the field (im, a11y or both), so a device
      * pass can tell which source raised the keyboard for a given application.
      */
-    private fun applyTextFocus(state: TextFocusState) {
+    private fun applyTextFocus(
+        state: TextFocusState,
+        deferOnUnfocusedShow: Boolean = false,
+    ) {
+        if (!active || stopping) return
+        pendingShowOnWindowFocus = false
         val focus = state.focus
         val dock = DockStatusReader.read(this)
         val lastKeyDown = MainActivity.lastHardwareKeyDownUptime()
@@ -308,6 +387,9 @@ class ProotService : Service() {
                 ImeAction.HIDE -> MainActivity.hideKeyboard()
                 ImeAction.LEAVE -> null
             }
+        if (deferOnUnfocusedShow && action == ImeAction.SHOW && accepted == false) {
+            pendingShowOnWindowFocus = true
+        }
         android.util.Log.i(
             "Phoshdroid",
             "ime: focus=${if (state.field) 1 else 0} src=${state.source.label}" +
@@ -591,6 +673,8 @@ class ProotService : Service() {
             lastExitAtMs = System.currentTimeMillis()
             active = false
             stopRequestWatcher()
+            stopTextFocusWatcher()
+            stopPrefsListener()
             stopForeground(STOP_FOREGROUND_REMOVE)
             when (action) {
                 SessionAction.RESTART -> showLauncher(restart = true)
@@ -652,6 +736,8 @@ class ProotService : Service() {
             lastExitCode = exitCode
             lastExitAtMs = System.currentTimeMillis()
             active = false
+            stopTextFocusWatcher()
+            stopPrefsListener()
             stopForeground(STOP_FOREGROUND_REMOVE)
             val shown =
                 try {
@@ -680,6 +766,7 @@ class ProotService : Service() {
         active = false
         stopRequestWatcher()
         stopTextFocusWatcher()
+        stopPrefsListener()
         // Main thread (the notification Stop and onDestroy): no waiting here. A guest that already
         // exited is a no-op; a live one is signalled on its own thread, and the monitor thread returns
         // on `stopping` when it goes.
@@ -755,6 +842,17 @@ class ProotService : Service() {
                 PendingIntent.FLAG_IMMUTABLE,
             )
 
+        val autoImeEnabled = PhoshdroidPreferences(this).keyboardFollowsFocus
+        val toggleAutoImeIntent =
+            PendingIntent.getService(
+                this,
+                3,
+                Intent(this, ProotService::class.java).apply {
+                    action = ACTION_TOGGLE_AUTO_IME
+                },
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+
         val builder =
             NotificationCompat
                 .Builder(this, PhoshdroidApp.CHANNEL_ID)
@@ -765,6 +863,11 @@ class ProotService : Service() {
                 .setOngoing(true)
                 .addAction(0, getString(R.string.action_settings), settingsIntent)
                 .addAction(0, getString(R.string.action_stop), stopIntent)
+                .addAction(
+                    0,
+                    getString(if (autoImeEnabled) R.string.action_auto_ime_on else R.string.action_auto_ime_off),
+                    toggleAutoImeIntent,
+                )
         limitsNote?.let { note ->
             builder
                 .setContentText(getString(R.string.notification_limits_short))
@@ -776,6 +879,7 @@ class ProotService : Service() {
     companion object {
         const val NOTIFICATION_ID = 1
         const val ACTION_STOP = "com.phoshdroid.app.STOP"
+        const val ACTION_TOGGLE_AUTO_IME = "com.phoshdroid.app.action.TOGGLE_AUTO_IME"
         const val DISTRO_NAME = "omarchy"
         const val DEFAULT_STARTUP_SCRIPT = "/etc/phoshdroid/start.sh"
         private const val EXTRA_WIDTH = "width"

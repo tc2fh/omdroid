@@ -42,7 +42,7 @@
         <SwitchPreferenceCompat
             app:key="keyboard_follows_focus"
             app:title="Keyboard follows text focus"
-            app:summary="Opens the Android keyboard when a desktop app focuses a text box, and closes it when the box loses focus. Works where the app uses the text-input protocol: the browser (with its Wayland IME flag) and the shell's own search. Terminals do not, so use the keyboard button on the extra-keys bar there. A hardware keyboard that is being typed on wins over this"
+            app:summary="Opens the Android keyboard when a desktop app focuses a text field, and closes it when focus leaves. Detects focus via Wayland text-input, AT-SPI accessibility, and the I-beam text cursor. You can also toggle this live from Quick Settings or the Omdroid notification; a hardware keyboard being typed on wins over this"
             app:defaultValue="true" />
     </PreferenceCategory>
 

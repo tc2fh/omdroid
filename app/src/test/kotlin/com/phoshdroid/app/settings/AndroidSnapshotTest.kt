@@ -104,4 +104,19 @@ class AndroidSnapshotTest {
         assertTrue(state.observe(mapOf("wifiAddress" to null), 1_100))
         assertTrue(state.json(1_100).contains("\"wifiAddress\":null"))
     }
+
+    @Test fun `autoKeyboard boolean is observed, deduplicated, and serialized in JSON`() {
+        val state = AndroidState()
+        assertTrue(state.observe(mapOf("autoKeyboard" to true), 2_000))
+        val initial = state.json(2_000)
+        assertTrue(initial.contains("\"observed\":{\"autoKeyboard\":2000}"))
+        assertTrue(initial.contains("\"autoKeyboard\":true"))
+        // Unchanged inside refresh window produces no write.
+        assertFalse(state.observe(mapOf("autoKeyboard" to true), 2_500))
+        // Flipping false rewrites immediately with the new observation time.
+        assertTrue(state.observe(mapOf("autoKeyboard" to false), 3_000))
+        val updated = state.json(3_000)
+        assertTrue(updated.contains("\"observed\":{\"autoKeyboard\":3000}"))
+        assertTrue(updated.contains("\"autoKeyboard\":false"))
+    }
 }

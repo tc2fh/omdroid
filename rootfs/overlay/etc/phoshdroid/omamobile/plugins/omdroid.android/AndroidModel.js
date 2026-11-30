@@ -2,7 +2,8 @@
 .pragma library
 
 var FLAGS = ["wifiEnabled", "wifiConnected", "bluetoothEnabled", "airplaneMode",
-             "rotationLocked", "powerSave", "charging", "full", "wifiNamePermission", "wifiLocationEnabled"]
+             "rotationLocked", "autoKeyboard", "powerSave", "charging", "full",
+             "wifiNamePermission", "wifiLocationEnabled"]
 
 // The snapshot the host publishes (contract section 13): every field's value, and the time the
 // host observed it. A field without a finite observation time is dropped, so a malformed file can

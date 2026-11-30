@@ -462,6 +462,7 @@ the write at another file. Schema version 2:
 | `bluetoothEnabled` | boolean | - | `Settings.Global.BLUETOOTH_ON`: the OS radio state, not the paired-device list |
 | `airplaneMode` | boolean | - | `Settings.Global.AIRPLANE_MODE_ON` |
 | `rotationLocked` | boolean | - | the auto-rotate switch (`Settings.System.ACCELEROMETER_ROTATION`) is off, or the embedded activity holds a fixed `forceOrientation` preference; both false is false, an unreadable switch or unavailable activity is null |
+| `autoKeyboard` | boolean | - | whether the host's `keyboard_follows_focus` preference is enabled |
 | `powerSave` | boolean | - | `PowerManager.isPowerSaveMode` |
 | `batteryPercent` | integer | percent, 0-100 | `level / scale` of the battery broadcast |
 | `charging` | boolean | - | the battery is plugged in |
@@ -491,7 +492,7 @@ file's own watch does the reloading.
 **Requests.** A tap runs `android-control.py`, which renames a unique request into
 `/tmp/omdroid-android/requests/<uuid>.request`. The host watches that directory (`FileObserver`,
 no polling) and accepts only `wifi`, `wifi-name`, `bluetooth`, `display`, `rotation`, `rotation-lock`,
-`rotation-auto`, `volume`, `airplane`, `battery` and `settings`: at most one per event,
+`rotation-auto`, `auto-keyboard-on`, `auto-keyboard-off`, `volume`, `airplane`, `battery` and `settings`: at most one per event,
 never the same action twice inside 500 ms, and any
 other file in the directory is deleted unread. Requests are limited to 32 bytes, expire after 30
 s, are consumed once, are cleared at session start, and are opened without following a link. The
@@ -627,6 +628,15 @@ orientation; the snapshot describes the switch and the saved app preference.
 The older `rotation` request remains available for native Android rotation-settings navigation,
 but the tile uses the two app-specific requests.
 
+**Auto-keyboard toggle.** The Quick Settings `keyboard` tile sends `auto-keyboard-on` or
+`auto-keyboard-off` (explicit directions, never a toggle), keeps the sheet open, ignores
+additional taps while a request is pending, and waits up to two seconds for `autoKeyboard` in
+`state.json` to acknowledge the change; unknown or expired state stays unavailable. The host writes
+`keyboard_follows_focus` in `phoshdroid_prefs`, republishes `state.json`, updates the foreground
+notification's `Auto-IME: On` / `Auto-IME: Off` action, and — when flipped from off to on —
+re-evaluates the current text-focus state immediately so an already-focused field raises the
+Android keyboard right away.
+
 **Permissions.** `ACCESS_NETWORK_STATE`, `ACCESS_WIFI_STATE` and `WRITE_SETTINGS` are added.
 `WRITE_SETTINGS` is app-op protected: the app only writes `ACCELEROMETER_ROTATION` and
 `USER_ROTATION`, and the write needs the app-op granted, which `docs/omarchy/tools/install.sh`
@@ -690,10 +700,23 @@ keyboard controller is its only reader (`docs/omarchy/ime-text-focus.md` has the
   `1 <content_hint> <content_purpose>` / `0` shape, the same atomic and idempotent rules, and its
   hint/purpose come from the accessible role (`1 0 0` entry/text/document text, `1 0 13` terminal,
   `1 192 8` password text).
-- **Host rule for two files.** Text focus is active when either file says so, and the keyboard rule
-  acts on the combined answer: one producer losing focus while the other holds a field does not hide
-  the keyboard, and the last one losing it does. The reported record prefers the accessibility file
-  when both are active.
+- **Third file, cursor-shape producer.** Guest `/run/user/1000/omdroid-text-focus-cursor` = host
+  `<prefix>/tmp/omarchy-runtime/omdroid-text-focus-cursor` is written by the Hyprland cursor-shape
+  plugin (`omdroid-text-focus-cursor`), which watches for an I-beam text cursor shape and uses the
+  same `1 0 0` / `0` record format and atomic write rules. This covers clients that expose neither
+  `zwp_text_input_v3` nor an AT-SPI accessibility tree (such as terminals and custom toolkits that
+  request a text cursor over an editable area).
+- **Host rule for three files.** Text focus is active when any of the three files says so, and the
+  keyboard rule acts on the combined answer: one producer losing focus while another holds a field
+  does not hide the keyboard, and only the last active source deactivating does. The reported record
+  prefers the accessibility file when active, then Wayland text-input, then cursor shape.
+- **Live toggle.** The host's `keyboard_follows_focus` preference (default `true`) can be toggled
+  live from Omdroid Settings, the Quick Settings `keyboard` tile (`auto-keyboard-on` /
+  `auto-keyboard-off`, section 13), or the foreground notification's `Auto-IME: On` / `Auto-IME: Off`
+  action (`ProotService.ACTION_TOGGLE_AUTO_IME`). Turning it off immediately stops automatic
+  show/hide without forcing the keyboard down; turning it back on immediately re-reads the three
+  state files so an already-focused text field raises the keyboard right away. The watcher stops
+  with the session and ignores any late inotify events once stopped.
 - **Failure.** The sensor stops and leaves `0` when the compositor does not offer the protocol, when
   another input method already holds the seat (one IME per seat, so a guest with `fcitx5` disables
   the sensor), or when the session ends. A lost display connection is retried in place, and the
@@ -701,8 +724,8 @@ keyboard controller is its only reader (`docs/omarchy/ime-text-focus.md` has the
 - **Not in the contract.** No text, preedit, cursor geometry, window identity or keyboard contents:
   only whether text input has focus and the client's own content hints.
 
-Clients that do not speak `zwp_text_input_v3` (terminals such as foot, and every XWayland
-application) are invisible to the sensor; GTK3/GTK4 entries, Qt 6 Wayland widgets and Chromium
-text fields are. The accessibility file covers the XWayland side of that gap; a client with no
-accessibility tree at all (foot is one) stays invisible to both.
+Clients that speak `zwp_text_input_v3` (GTK3/GTK4 entries, Qt 6 Wayland widgets, Chromium text
+fields) are seen by the Wayland sensor; XWayland and toolkit-backed apps are also covered by the
+AT-SPI accessibility watcher; and terminals or other apps that set an I-beam text cursor are covered
+by the cursor-shape plugin.
 
