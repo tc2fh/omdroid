@@ -79,6 +79,8 @@
 
     <string name="pref_default_touch_mode_title">Default touch input</string>
     <string name="pref_trackpad_speed_title">Trackpad cursor speed</string>
+    <string name="trackpad_tap_to_click_title">Tap surface to click in trackpad mode</string>
+    <string name="trackpad_tap_to_click_summary">Off (recommended): use the on-screen Left and Right buttons when trackpad mode is on, so lifting a finger never misfires a click. On: tapping anywhere on the trackpad clicks</string>
     <string name="pref_trackpad_tap_to_move_title">Double-tap to drag in trackpad mode</string>
     <string name="pref_trackpad_tap_to_move_summary">Off: long-press to drag, with instant single-tap clicks. On: double-tap and hold to drag</string>
 </resources>

@@ -129,4 +129,94 @@ class TrackpadPolicyTest {
             TrackpadPolicy.buttonState(true, false, TrackpadPolicy.MODE_TOUCH, -10),
         )
     }
+
+    @Test
+    fun `allowSurfaceClicks permits hardware touchpads always and touchscreen only when tapToClick is enabled`() {
+        assertFalse(TrackpadPolicy.allowSurfaceClicks(false, false))
+        assertTrue(TrackpadPolicy.allowSurfaceClicks(true, false))
+        assertTrue(TrackpadPolicy.allowSurfaceClicks(false, true))
+        assertTrue(TrackpadPolicy.allowSurfaceClicks(true, true))
+    }
+
+    @Test
+    fun `allowSurfaceDoubleTapDrag requires both allowed surface clicks and tapToMove`() {
+        assertFalse(TrackpadPolicy.allowSurfaceDoubleTapDrag(false, false, false))
+        assertFalse(TrackpadPolicy.allowSurfaceDoubleTapDrag(false, true, false))
+        assertFalse(TrackpadPolicy.allowSurfaceDoubleTapDrag(true, false, false))
+        assertTrue(TrackpadPolicy.allowSurfaceDoubleTapDrag(true, true, false))
+
+        assertFalse(TrackpadPolicy.allowSurfaceDoubleTapDrag(false, false, true))
+        assertTrue(TrackpadPolicy.allowSurfaceDoubleTapDrag(false, true, true))
+        assertFalse(TrackpadPolicy.allowSurfaceDoubleTapDrag(true, false, true))
+        assertTrue(TrackpadPolicy.allowSurfaceDoubleTapDrag(true, true, true))
+    }
+
+    @Test
+    fun `clickBarState is visible only when connected, not in PiP, and trackpad mode is active, lifting with toolbar`() {
+        assertEquals(
+            TrackpadPolicy.ClickBarState(true, 0),
+            TrackpadPolicy.clickBarState(true, false, TrackpadPolicy.MODE_TRACKPAD, 0),
+        )
+        assertEquals(
+            TrackpadPolicy.ClickBarState(true, -120),
+            TrackpadPolicy.clickBarState(true, false, TrackpadPolicy.MODE_TRACKPAD, 120),
+        )
+        assertEquals(
+            TrackpadPolicy.ClickBarState(false, 0),
+            TrackpadPolicy.clickBarState(true, false, TrackpadPolicy.MODE_TOUCH, 0),
+        )
+        assertEquals(
+            TrackpadPolicy.ClickBarState(false, -120),
+            TrackpadPolicy.clickBarState(true, false, TrackpadPolicy.MODE_SIMULATED_TOUCH, 120),
+        )
+        assertEquals(
+            TrackpadPolicy.ClickBarState(false, 0),
+            TrackpadPolicy.clickBarState(false, false, TrackpadPolicy.MODE_TRACKPAD, 0),
+        )
+        assertEquals(
+            TrackpadPolicy.ClickBarState(false, -96),
+            TrackpadPolicy.clickBarState(true, true, TrackpadPolicy.MODE_TRACKPAD, 96),
+        )
+        assertEquals(
+            TrackpadPolicy.ClickBarState(true, 0),
+            TrackpadPolicy.clickBarState(true, false, TrackpadPolicy.MODE_TRACKPAD, -10),
+        )
+    }
+
+    @Test
+    fun `HeldButtonTracker tracks down, up, cancel idempotently, simultaneous L+R, and releaseAll`() {
+        val tracker = TrackpadPolicy.HeldButtonTracker()
+
+        assertFalse(tracker.hasHeldButtons())
+        assertFalse(tracker.isHeld(InputStub.BUTTON_LEFT))
+        assertFalse(tracker.onUpOrCancel(InputStub.BUTTON_LEFT))
+        assertEquals(emptyList<Int>(), tracker.releaseAll().toList())
+
+        // Idempotent down/up for a single button
+        assertTrue(tracker.onDown(InputStub.BUTTON_LEFT))
+        assertFalse(tracker.onDown(InputStub.BUTTON_LEFT))
+        assertTrue(tracker.hasHeldButtons())
+        assertTrue(tracker.isHeld(InputStub.BUTTON_LEFT))
+
+        assertTrue(tracker.onUpOrCancel(InputStub.BUTTON_LEFT))
+        assertFalse(tracker.onUpOrCancel(InputStub.BUTTON_LEFT))
+        assertFalse(tracker.hasHeldButtons())
+        assertFalse(tracker.isHeld(InputStub.BUTTON_LEFT))
+
+        // Simultaneous left + right button holds and releaseAll
+        assertTrue(tracker.onDown(InputStub.BUTTON_RIGHT))
+        assertTrue(tracker.onDown(InputStub.BUTTON_LEFT))
+        assertFalse(tracker.onDown(InputStub.BUTTON_RIGHT))
+        assertTrue(tracker.isHeld(InputStub.BUTTON_LEFT))
+        assertTrue(tracker.isHeld(InputStub.BUTTON_RIGHT))
+
+        val released = tracker.releaseAll().toList()
+        assertEquals(listOf(InputStub.BUTTON_LEFT, InputStub.BUTTON_RIGHT), released)
+        assertFalse(tracker.hasHeldButtons())
+        assertFalse(tracker.isHeld(InputStub.BUTTON_LEFT))
+        assertFalse(tracker.isHeld(InputStub.BUTTON_RIGHT))
+
+        // Repeating releaseAll() returns empty array
+        assertEquals(emptyList<Int>(), tracker.releaseAll().toList())
+    }
 }

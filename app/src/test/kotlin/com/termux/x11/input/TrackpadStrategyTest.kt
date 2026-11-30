@@ -74,7 +74,7 @@ class TrackpadStrategyTest {
     @Test
     fun `trackpad tap injects relative down then up click for left and right buttons`() {
         val stub = RecordingInputStub()
-        val sender = InputEventSender(stub)
+        val sender = InputEventSender(stub).apply { trackpadTapToClick = true }
         val strategy = InputStrategyInterface.TrackpadInputStrategy(sender)
 
         strategy.onTap(InputStub.BUTTON_LEFT)
@@ -105,7 +105,7 @@ class TrackpadStrategyTest {
     @Test
     fun `trackpad onPressAndHold followed by cancel releases held button once`() {
         val stub = RecordingInputStub()
-        val sender = InputEventSender(stub)
+        val sender = InputEventSender(stub).apply { trackpadTapToClick = true }
         val strategy = InputStrategyInterface.TrackpadInputStrategy(sender)
 
         assertTrue(strategy.onPressAndHold(InputStub.BUTTON_LEFT, false))
@@ -136,7 +136,7 @@ class TrackpadStrategyTest {
     @Test
     fun `trackpad ACTION_CANCEL motion event also releases held button`() {
         val stub = RecordingInputStub()
-        val sender = InputEventSender(stub)
+        val sender = InputEventSender(stub).apply { trackpadTapToClick = true }
         val strategy = InputStrategyInterface.TrackpadInputStrategy(sender)
         val cancelEvent = mockk<MotionEvent> {
             every { actionMasked } returns MotionEvent.ACTION_CANCEL
@@ -157,7 +157,10 @@ class TrackpadStrategyTest {
     @Test
     fun `tapToMove blocks non-forced press-and-hold while allowing forced drag`() {
         val stub = RecordingInputStub()
-        val sender = InputEventSender(stub).apply { tapToMove = true }
+        val sender = InputEventSender(stub).apply {
+            trackpadTapToClick = true
+            tapToMove = true
+        }
         val strategy = InputStrategyInterface.TrackpadInputStrategy(sender)
 
         assertFalse(strategy.onPressAndHold(InputStub.BUTTON_LEFT, false))
@@ -168,6 +171,51 @@ class TrackpadStrategyTest {
 
         assertEquals(
             listOf(
+                MouseEventRecord(0f, 0f, InputStub.BUTTON_LEFT, true, true),
+                MouseEventRecord(0f, 0f, InputStub.BUTTON_LEFT, false, true),
+            ),
+            stub.mouseEvents,
+        )
+    }
+
+    @Test
+    fun `default trackpadTapToClick false suppresses touchscreen taps and holds while preserving scroll and cursor move`() {
+        val stub = RecordingInputStub()
+        val sender = InputEventSender(stub)
+        assertFalse(sender.trackpadTapToClick)
+        val strategy = InputStrategyInterface.TrackpadInputStrategy(sender, false)
+
+        strategy.onTap(InputStub.BUTTON_LEFT)
+        strategy.onTap(InputStub.BUTTON_RIGHT)
+        assertFalse(strategy.onPressAndHold(InputStub.BUTTON_LEFT, false))
+        assertFalse(strategy.onPressAndHold(InputStub.BUTTON_LEFT, true))
+        assertTrue(stub.mouseEvents.isEmpty())
+
+        strategy.onScroll(4.0f, -8.5f)
+        sender.sendCursorMove(9.0f, -3.5f, true)
+
+        assertEquals(listOf(WheelEventRecord(4.0f, -8.5f)), stub.wheelEvents)
+        assertEquals(
+            listOf(MouseEventRecord(9.0f, -3.5f, InputStub.BUTTON_UNDEFINED, false, true)),
+            stub.mouseEvents,
+        )
+    }
+
+    @Test
+    fun `hardware touchpad strategy still allows taps and press-and-hold when trackpadTapToClick is false`() {
+        val stub = RecordingInputStub()
+        val sender = InputEventSender(stub)
+        assertFalse(sender.trackpadTapToClick)
+        val strategy = InputStrategyInterface.TrackpadInputStrategy(sender, true)
+
+        strategy.onTap(InputStub.BUTTON_LEFT)
+        assertTrue(strategy.onPressAndHold(InputStub.BUTTON_LEFT, false))
+        strategy.cancel()
+
+        assertEquals(
+            listOf(
+                MouseEventRecord(0f, 0f, InputStub.BUTTON_LEFT, true, true),
+                MouseEventRecord(0f, 0f, InputStub.BUTTON_LEFT, false, true),
                 MouseEventRecord(0f, 0f, InputStub.BUTTON_LEFT, true, true),
                 MouseEventRecord(0f, 0f, InputStub.BUTTON_LEFT, false, true),
             ),

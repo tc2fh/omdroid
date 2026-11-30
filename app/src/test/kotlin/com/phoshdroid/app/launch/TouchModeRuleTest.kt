@@ -53,8 +53,23 @@ class TouchModeRuleTest {
     }
 
     @Test
+    fun `tap to click defaults to false and preserves boolean flag`() {
+        assertFalse(TouchModeRule.resolveTapToClick())
+        assertFalse(TouchModeRule.resolveTapToClick(false))
+        assertTrue(TouchModeRule.resolveTapToClick(true))
+    }
+
+    @Test
     fun `tap to move preserves boolean flag`() {
         assertTrue(TouchModeRule.resolveTapToMove(true))
         assertFalse(TouchModeRule.resolveTapToMove(false))
+    }
+
+    @Test
+    fun `effectiveTapToMove requires both tapToClick and tapToMove`() {
+        assertFalse(TouchModeRule.effectiveTapToMove(tapToClick = false, tapToMove = false))
+        assertFalse(TouchModeRule.effectiveTapToMove(tapToClick = false, tapToMove = true))
+        assertFalse(TouchModeRule.effectiveTapToMove(tapToClick = true, tapToMove = false))
+        assertTrue(TouchModeRule.effectiveTapToMove(tapToClick = true, tapToMove = true))
     }
 }

@@ -64,6 +64,16 @@ class SettingsFragment : PreferenceFragmentCompat() {
                 }
         }
 
+        findPreference<SwitchPreferenceCompat>(PhoshdroidPreferences.KEY_TRACKPAD_TAP_TO_CLICK)?.let { pref ->
+            pref.onPreferenceChangeListener =
+                Preference.OnPreferenceChangeListener { _, newValue ->
+                    activeX11Activity()?.applyTrackpadTapToClick(
+                        TouchModeRule.resolveTapToClick(newValue as? Boolean ?: false),
+                    )
+                    true
+                }
+        }
+
         findPreference<SwitchPreferenceCompat>(PhoshdroidPreferences.KEY_TRACKPAD_TAP_TO_MOVE)?.let { pref ->
             pref.onPreferenceChangeListener =
                 Preference.OnPreferenceChangeListener { _, newValue ->
